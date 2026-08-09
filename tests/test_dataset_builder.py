@@ -1,0 +1,67 @@
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from dataset_builder.config import DatasetBuilderConfig
+from dataset_builder.discovery import BrightTextProvider
+from dataset_builder.duplicates import DuplicateFilter
+from dataset_builder.roi import extract_sample
+from dataset_builder.sampler import FrameSampler
+from dataset_builder.scanner import discover_videos
+
+
+def test_scanner_finds_nested_videos(tmp_path):
+    nested = tmp_path / "a" / "b"
+    nested.mkdir(parents=True)
+    video = nested / "clip.mp4"
+    video.write_bytes(b"not a real video")
+    config = DatasetBuilderConfig().input
+    config.paths = [tmp_path]
+    found = discover_videos(config)
+    assert found == [video.resolve()]
+
+
+def test_bright_text_provider_finds_watermark_like_region():
+    frame = np.zeros((240, 320, 3), np.uint8)
+    frame[40:55, 80:210] = 255
+    config = DatasetBuilderConfig().discovery
+    provider = BrightTextProvider(config)
+    candidates = provider.candidates(frame)
+    assert candidates
+    assert candidates[0].orientation == "horizontal"
+
+
+def test_roi_extraction_returns_crop_and_mask():
+    frame = np.zeros((160, 200, 3), np.uint8)
+    frame[30:45, 20:120] = 255
+    candidate = BrightTextProvider(DatasetBuilderConfig().discovery).candidates(frame)[0]
+    sample = extract_sample(frame, candidate, 4, 12)
+    assert sample.roi.size
+    assert sample.expanded.shape[0] >= sample.roi.shape[0]
+    assert sample.mask.max() > 0
+
+
+def test_duplicate_filter_combines_phash_and_ssim():
+    config = DatasetBuilderConfig().duplicates
+    duplicate_filter = DuplicateFilter(config)
+    image = np.zeros((64, 128, 3), np.uint8)
+    image[:, 20:90] = 255
+    assert not duplicate_filter.check("a", image).is_duplicate
+    assert duplicate_filter.check("b", image.copy()).is_duplicate
+
+
+def test_frame_sampler_fps_strategy(tmp_path):
+    video = tmp_path / "sample.mp4"
+    writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"mp4v"), 10, (64, 64))
+    for index in range(20):
+        writer.write(np.full((64, 64, 3), index, np.uint8))
+    writer.release()
+    cap = cv2.VideoCapture(str(video))
+    config = DatasetBuilderConfig().sampling
+    config.strategy = "fps"
+    config.fps = 2
+    config.min_frame_gap = 1
+    samples = list(FrameSampler(config).samples(cap))
+    cap.release()
+    assert [sample.frame_index for sample in samples[:3]] == [0, 5, 10]

@@ -8,3 +8,6 @@ input/*.mp4
 input/*.mov
 config.json
 assets/reference.png
+dataset/
+dataset_smoke/
+tmp_smoke/

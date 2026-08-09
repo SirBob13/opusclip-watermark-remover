@@ -39,6 +39,37 @@ python main.py --gui
 
 `--test-detection` writes `output/debug/frame_original.jpg`, `frame_mask.jpg`, and `frame_overlay.jpg`. Automatic detection only proceeds at the configurable 80% confidence threshold; otherwise use `--manual`.
 
+## Dataset Builder
+
+The repository also includes a separate dataset-building subsystem for preparing future AI watermark detection datasets. It does not replace or modify the watermark removal pipeline.
+
+```powershell
+python -m dataset_builder input --config dataset_builder.yaml
+python -m dataset_builder path\to\videos --output dataset --strategy adaptive
+python -m dataset_builder video1.mp4 video2.mp4 --strategy fps --workers 2
+python -m dataset_builder input --fresh  # rebuild without reusing the checkpoint
+```
+
+The builder supports file/folder inputs, recursive scanning, resumable checkpoints, configurable frame sampling, detector-assisted watermark discovery, ROI/mask extraction, pHash+SSIM duplicate filtering, per-sample JSON metadata, preview images, and an HTML report with dataset statistics and a position heatmap.
+
+Generated datasets are written using this layout:
+
+```text
+dataset/
+  images/
+  roi/
+  expanded/
+  masks/
+  metadata/
+  preview/
+  reports/
+  duplicates/
+  rejected/
+  cache/
+```
+
+Use `dataset_builder.yaml` to tune sampling, discovery, duplicate thresholds, output paths, and worker count.
+
 ### Dynamic manual watermark selection
 
 For a watermark that moves or changes from horizontal to vertical, run `python main.py --input input\video.mp4 --manual`. Nine time-spaced frames appear. On each, drag a region and press **Enter** or **Space** to commit it; then draw another region if needed. Press **Esc** only when that frame is complete. The app linearly interpolates matching boxes between selected keyframes, so the mask follows movement, size, and orientation changes. The normalized multi-keyframe data is saved to `config.json`. On later runs, the dense automatic tracker is preferred; the manual profile is used only if automatic detection is uncertain.
