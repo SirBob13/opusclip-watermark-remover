@@ -8,9 +8,19 @@ import yaml
 class DetectionConfig:
     roi_x1: float = .05; roi_y1: float = .05; roi_x2: float = .50; roi_y2: float = .25
     confidence_threshold: float = .80; padding: int = 4; samples: int = 16
-    dynamic_samples_per_second: float = 16.0; max_dynamic_samples: int = 5000
-    vertical_roi_x1: float = .05; vertical_roi_y1: float = .08
-    vertical_roi_x2: float = .30; vertical_roi_y2: float = .55
+    dynamic_samples_per_second: float = 24.0; max_dynamic_samples: int = 7000
+    vertical_roi_x1: float = .02; vertical_roi_y1: float = .00
+    vertical_roi_x2: float = .50; vertical_roi_y2: float = .60
+    initial_detection_frames: int = 120
+@dataclass
+class TrackingConfig:
+    enabled: bool = True; prediction_enabled: bool = True; velocity_smoothing: float = .7
+    max_velocity_x: float = .05; max_velocity_y: float = .05
+    local_search_margin_x: float = .08; local_search_margin_y: float = .08
+    expanded_search_margin_x: float = .15; expanded_search_margin_y: float = .15
+    max_lost_frames: int = 10; recovery_enabled: bool = True; full_redetection_enabled: bool = True
+    position_weight: float = .30; appearance_weight: float = .25; detection_weight: float = .45
+    min_association_score: float = .45; debug_interval_frames: int = 100
 @dataclass
 class VideoConfig:
     output_codec: str = "libx264"; crf: int = 18; preset: str = "medium"
@@ -24,6 +34,7 @@ class OutputConfig:
 class AppConfig:
     video: VideoConfig = field(default_factory=VideoConfig)
     detection: DetectionConfig = field(default_factory=DetectionConfig)
+    tracking: TrackingConfig = field(default_factory=TrackingConfig)
     processing: ProcessingConfig = field(default_factory=ProcessingConfig)
     output: OutputConfig = field(default_factory=OutputConfig)
 
@@ -31,4 +42,4 @@ def load_config(path: Path) -> AppConfig:
     """Load YAML settings while retaining safe defaults for omitted keys."""
     if not path.exists(): return AppConfig()
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return AppConfig(*(cls(**raw.get(name, {})) for name, cls in (("video", VideoConfig), ("detection", DetectionConfig), ("processing", ProcessingConfig), ("output", OutputConfig))))
+    return AppConfig(*(cls(**raw.get(name, {})) for name, cls in (("video", VideoConfig), ("detection", DetectionConfig), ("tracking", TrackingConfig), ("processing", ProcessingConfig), ("output", OutputConfig))))

@@ -30,6 +30,18 @@ class WatermarkDetector:
         found.extend(self._roi_candidates(frame,(c.vertical_roi_x1,c.vertical_roi_y1,c.vertical_roi_x2,c.vertical_roi_y2),vertical=True))
         return sorted(found,key=lambda d:d.confidence,reverse=True)
 
+    def candidates_in_region(self, frame: np.ndarray, region: tuple[int, int, int, int]) -> list[Detection]:
+        """Return all candidates in a pixel-space local tracking search region."""
+        h, w = frame.shape[:2]
+        x1, y1, x2, y2 = region
+        if x2 <= x1 or y2 <= y1:
+            return []
+        normalized = (x1 / w, y1 / h, x2 / w, y2 / h)
+        # Try both layouts: a mark can rotate/animate while being tracked.
+        found = self._roi_candidates(frame, normalized, vertical=False)
+        found.extend(self._roi_candidates(frame, normalized, vertical=True))
+        return sorted(found, key=lambda d: d.confidence, reverse=True)
+
     def _roi_candidates(self, frame:np.ndarray, region:tuple[float,float,float,float], vertical:bool)->list[Detection]:
         h,w=frame.shape[:2]; x1,y1,x2,y2=(int(region[0]*w),int(region[1]*h),int(region[2]*w),int(region[3]*h))
         roi=frame[y1:y2,x1:x2]

@@ -12,12 +12,13 @@ from .gpu import get_gpu_info
 from .inpainting import select_backend
 from .mask_generator import make_mask
 from .preview import save_preview
-from .tracker import DetectionTrack, MaskTracker
+from .tracker import DetectionTrack, DynamicWatermarkTracker, MaskTracker
 from .utils import AppError
 
 class VideoProcessor:
     def __init__(self, input_path:Path, output_path:Path|None, config:AppConfig):
         self.input=input_path; self.config=config
+        self._tracking_mode = "manual"
         if not self.input.exists(): raise AppError(f"Input video does not exist: {self.input}")
         self.output=output_path or Path("output")/(self.input.stem+"_cleaned.mp4")
         self.cap=cv2.VideoCapture(str(self.input))
@@ -45,21 +46,41 @@ class VideoProcessor:
         return sampled
     def detect(self, manual:bool=False)->DetectionTrack:
         if manual:
+            self._tracking_mode = "manual"
             return self._manual_track()
-        samples=self.sample_frames(dynamic=True)
-        detections, confidence=WatermarkDetector(self.config.detection).detect_dynamic(samples)
-        if detections and confidence >= self.config.detection.confidence_threshold:
-            print(f"Using dense automatic dynamic tracking ({confidence:.1%} confidence).")
-            return DetectionTrack([(item.frame_index,[item]) for item in detections])
+        detector = WatermarkDetector(self.config.detection)
+        initial = self._initial_detection(detector)
+        if initial:
+            self._tracking_mode = "dynamic"
+            print(f"Using online dynamic tracking ({initial.confidence:.1%} initial confidence).")
+            return DetectionTrack.static(initial)
         # A user-approved manual path remains useful for difficult footage, but it
         # is intentionally a fallback: its sparse keyframes must not slow down a
         # high-confidence, dense automatic track.
         saved = self._load_saved_track()
         if saved:
+            self._tracking_mode = "manual"
             print("Automatic tracking was uncertain; using the saved manual dynamic profile as a fallback.")
             return saved
-        if not detections: raise AppError("Automatic watermark detection failed. Try: python main.py --input video.mp4 --manual")
-        raise AppError(f"Automatic watermark detection confidence was only {confidence:.1%}. Try: python main.py --input video.mp4 --manual")
+        raise AppError("Automatic watermark detection failed. Try: python main.py --input video.mp4 --manual")
+
+    def _initial_detection(self, detector: WatermarkDetector) -> Detection | None:
+        """Find the first reliable watermark in a short initial sequential window."""
+        limit = min(self.frames, max(1, self.config.detection.initial_detection_frames))
+        stride = max(1, round(self.fps / 8))
+        best: Detection | None = None
+        for index in range(0, limit, stride):
+            self.cap.set(cv2.CAP_PROP_POS_FRAMES, index); ok, frame = self.cap.read()
+            if not ok:
+                continue
+            candidates = detector.candidates(frame)
+            if candidates and candidates[0].confidence >= self.config.detection.confidence_threshold:
+                candidates[0].frame_index = index
+                return candidates[0]
+            if candidates and (best is None or candidates[0].confidence > best.confidence):
+                best = candidates[0]
+                best.frame_index = index
+        return best if best and best.confidence >= self.config.detection.confidence_threshold else None
 
     def _load_saved_track(self) -> DetectionTrack | None:
         """Load a trusted manual track only when it belongs to this exact input file."""
@@ -111,11 +132,45 @@ class VideoProcessor:
         mask=MaskTracker(track,self.config.detection.padding).mask_for(frame,track.frame_index)
         save_preview(frame,mask,Path("output/debug")); print("Preview saved in output/debug/ (original, mask, overlay).")
     def test_detection(self,manual:bool=False)->DetectionTrack:
-        d=self.detect(manual); self.write_preview(d); return d
+        d=self.detect(manual); self.write_preview(d)
+        if self._tracking_mode == "dynamic":
+            self._debug_dynamic_tracking(d)
+        return d
+
+    def _make_dynamic_tracker(self, track: DetectionTrack) -> DynamicWatermarkTracker:
+        initial = track.boxes_at(track.frame_index)[0]
+        return DynamicWatermarkTracker(initial, WatermarkDetector(self.config.detection), self.config.tracking, (self.height, self.width))
+
+    def _debug_dynamic_tracking(self, track: DetectionTrack) -> None:
+        """Save sparse temporal diagnostics without creating a debug image per frame."""
+        directory = Path("output/debug/tracking"); directory.mkdir(parents=True, exist_ok=True)
+        tracker = self._make_dynamic_tracker(track)
+        interval = max(1, self.config.tracking.debug_interval_frames)
+        self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+        for index in range(self.frames):
+            ok, frame = self.cap.read()
+            if not ok: break
+            box = tracker.update(frame, index)
+            if index % interval != 0 and index != self.frames - 1:
+                continue
+            debug = frame.copy()
+            if tracker.last_search_roi:
+                x1,y1,x2,y2=tracker.last_search_roi; cv2.rectangle(debug,(x1,y1),(x2,y2),(0,255,0),2)
+            if tracker.last_expanded_roi:
+                x1,y1,x2,y2=tracker.last_expanded_roi; cv2.rectangle(debug,(x1,y1),(x2,y2),(0,255,255),2)
+            if tracker.last_predicted:
+                p=tracker.last_predicted; cv2.rectangle(debug,(p.x1,p.y1),(p.x2,p.y2),(255,0,0),2)
+            if box:
+                cv2.rectangle(debug,(box.x1,box.y1),(box.x2,box.y2),(0,0,255),2)
+            text=f"Frame: {index}  State: {tracker.state.value}  Confidence: {tracker.confidence:.2f}  Vy: {tracker.velocity_y:.2f}  Lost: {tracker.lost_frames}"
+            cv2.putText(debug,text,(20,40),cv2.FONT_HERSHEY_SIMPLEX,.55,(255,255,255),2,cv2.LINE_AA)
+            cv2.putText(debug,text,(20,40),cv2.FONT_HERSHEY_SIMPLEX,.55,(0,0,0),1,cv2.LINE_AA)
+            cv2.imwrite(str(directory/f"frame_{index:04d}.jpg"),debug)
     def process(self,track:DetectionTrack, resume: bool = False)->Path:
         require_ffmpeg(); backend=select_backend(self.config.processing.backend); gpu=get_gpu_info()
         print(f"CUDA available: {gpu.available}\nGPU: {gpu.name}\nInpainting backend: {backend.name}")
         tracker=MaskTracker(track,self.config.detection.padding)
+        dynamic_tracker = self._make_dynamic_tracker(track) if self._tracking_mode == "dynamic" and self.config.tracking.enabled else None
         job=Path("temp")/(self.input.stem+"_job"); job.mkdir(parents=True,exist_ok=True); raw=job/"video_noaudio.mp4"; state=job/"progress.json"
         # OpenCV VideoWriter cannot reliably append after interruption; checkpoints are chunk files.
         # A normal run is deliberately fresh so changed detection settings do not
@@ -129,6 +184,12 @@ class VideoProcessor:
         if resume and state.exists():
             try: start_chunk=json.loads(state.read_text()).get("next_chunk",0)
             except (OSError,json.JSONDecodeError): pass
+        if dynamic_tracker and start_chunk:
+            self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+            for index in range(start_chunk * self.config.processing.chunk_size):
+                ok, frame = self.cap.read()
+                if not ok: break
+                dynamic_tracker.update(frame, index)
         chunks=(self.frames+self.config.processing.chunk_size-1)//self.config.processing.chunk_size
         fourcc=cv2.VideoWriter_fourcc(*"mp4v"); started=time.perf_counter()
         for chunk in range(start_chunk,chunks):
@@ -139,7 +200,13 @@ class VideoProcessor:
             for offset in tqdm(range(min(self.config.processing.chunk_size,self.frames-start_frame)),desc=f"Chunk {chunk+1}/{chunks}",unit="frame"):
                 ok,frame=self.cap.read()
                 if not ok: break
-                writer.write(backend.inpaint(frame,tracker.mask_for(frame,start_frame+offset)))
+                frame_index = start_frame + offset
+                if dynamic_tracker:
+                    box = dynamic_tracker.update(frame, frame_index)
+                    mask = make_mask(frame, box, self.config.detection.padding) if box else np.zeros(frame.shape[:2], np.uint8)
+                else:
+                    mask = tracker.mask_for(frame, frame_index)
+                writer.write(backend.inpaint(frame, mask))
             writer.release(); state.write_text(json.dumps({"next_chunk":chunk+1}),encoding="utf-8")
         # ffmpeg concat demuxer inputs need paths relative to list file, avoiding shell interpolation.
         listing=job/"concat.txt"; listing.write_text("".join(f"file '{(job/f'chunk_{i:06d}.mp4').resolve().as_posix()}'\n" for i in range(chunks)),encoding="utf-8")

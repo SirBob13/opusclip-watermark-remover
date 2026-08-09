@@ -17,8 +17,27 @@ detection:
   # Secondary region for the dynamic vertical "created with" watermark.
   vertical_roi_x1: 0.02
   vertical_roi_y1: 0.00
-  vertical_roi_x2: 0.26
+  vertical_roi_x2: 0.50
   vertical_roi_y2: 0.60
+  initial_detection_frames: 120
+tracking:
+  enabled: true
+  prediction_enabled: true
+  velocity_smoothing: 0.7
+  max_velocity_x: 0.05
+  max_velocity_y: 0.05
+  local_search_margin_x: 0.08
+  local_search_margin_y: 0.08
+  expanded_search_margin_x: 0.15
+  expanded_search_margin_y: 0.15
+  max_lost_frames: 10
+  recovery_enabled: true
+  full_redetection_enabled: true
+  position_weight: 0.30
+  appearance_weight: 0.25
+  detection_weight: 0.45
+  min_association_score: 0.45
+  debug_interval_frames: 100
 processing:
   backend: auto
   chunk_size: 50
