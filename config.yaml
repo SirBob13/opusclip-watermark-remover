@@ -8,17 +8,17 @@ detection:
   roi_x2: 0.50
   roi_y2: 0.25
   confidence_threshold: 0.80
-  padding: 4
+  padding: 8
   samples: 16
   # Dynamic tracking scans the entire video at this cadence. Raise for faster
   # moving watermarks; lower it if the initial analysis takes too long.
-  dynamic_samples_per_second: 16.0
-  max_dynamic_samples: 5000
+  dynamic_samples_per_second: 24.0
+  max_dynamic_samples: 7000
   # Secondary region for the dynamic vertical "created with" watermark.
-  vertical_roi_x1: 0.05
-  vertical_roi_y1: 0.08
-  vertical_roi_x2: 0.30
-  vertical_roi_y2: 0.55
+  vertical_roi_x1: 0.02
+  vertical_roi_y1: 0.00
+  vertical_roi_x2: 0.26
+  vertical_roi_y2: 0.60
 processing:
   backend: auto
   chunk_size: 50
