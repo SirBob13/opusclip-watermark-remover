@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.py[cod]
+logs/*.log
+temp/*/
+output/
+input/*.mp4
+input/*.mov
+config.json
+assets/reference.png

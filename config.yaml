@@ -1,0 +1,28 @@
+video:
+  output_codec: libx264
+  crf: 18
+  preset: medium
+detection:
+  roi_x1: 0.05
+  roi_y1: 0.05
+  roi_x2: 0.50
+  roi_y2: 0.25
+  confidence_threshold: 0.80
+  padding: 4
+  samples: 16
+  # Dynamic tracking scans the entire video at this cadence. Raise for faster
+  # moving watermarks; lower it if the initial analysis takes too long.
+  dynamic_samples_per_second: 16.0
+  max_dynamic_samples: 5000
+  # Secondary region for the dynamic vertical "created with" watermark.
+  vertical_roi_x1: 0.05
+  vertical_roi_y1: 0.08
+  vertical_roi_x2: 0.30
+  vertical_roi_y2: 0.55
+processing:
+  backend: auto
+  chunk_size: 50
+  use_gpu: true
+  fp16: true
+output:
+  preserve_audio: true
