@@ -6,6 +6,7 @@ import numpy as np
 from dataset_builder.config import DatasetBuilderConfig
 from dataset_builder.discovery import BrightTextProvider
 from dataset_builder.duplicates import DuplicateFilter
+from dataset_builder.labels import validate_yolo_label, write_yolo_detection_label
 from dataset_builder.roi import extract_sample
 from dataset_builder.sampler import FrameSampler
 from dataset_builder.scanner import discover_videos
@@ -40,6 +41,18 @@ def test_roi_extraction_returns_crop_and_mask():
     assert sample.roi.size
     assert sample.expanded.shape[0] >= sample.roi.shape[0]
     assert sample.mask.max() > 0
+
+
+def test_yolo_label_is_training_ready(tmp_path):
+    frame = np.zeros((160, 200, 3), np.uint8)
+    frame[30:45, 20:120] = 255
+    candidate = BrightTextProvider(DatasetBuilderConfig().discovery).candidates(frame)[0]
+    label = tmp_path / "sample.txt"
+    write_yolo_detection_label(label, candidate, 200, 160)
+    assert validate_yolo_label(label, "sample") == []
+    parts = label.read_text(encoding="utf-8").split()
+    assert parts[0] == "0"
+    assert all(0.0 <= float(value) <= 1.0 for value in parts[1:])
 
 
 def test_duplicate_filter_combines_phash_and_ssim():

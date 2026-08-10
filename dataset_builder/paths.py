@@ -9,12 +9,14 @@ from pathlib import Path
 class DatasetPaths:
     root: Path
     images: Path
+    labels: Path
     roi: Path
     expanded: Path
     masks: Path
     metadata: Path
     preview: Path
     reports: Path
+    csv: Path
     duplicates: Path
     rejected: Path
     cache: Path
@@ -25,12 +27,14 @@ class DatasetPaths:
         paths = cls(
             root=root,
             images=root / "images",
+            labels=root / "labels",
             roi=root / "roi",
             expanded=root / "expanded",
             masks=root / "masks",
             metadata=root / "metadata",
             preview=root / "preview",
             reports=root / "reports",
+            csv=root / "csv",
             duplicates=root / "duplicates",
             rejected=root / "rejected",
             cache=root / "cache",
@@ -39,4 +43,3 @@ class DatasetPaths:
         for path in paths.__dict__.values():
             path.mkdir(parents=True, exist_ok=True)
         return paths
-

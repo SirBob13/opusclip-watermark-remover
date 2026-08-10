@@ -14,6 +14,7 @@ import cv2
 from .config import DatasetBuilderConfig
 from .discovery import make_discovery_provider
 from .duplicates import DuplicateFilter
+from .labels import write_yolo_detection_label
 from .logging_utils import configure_logging
 from .metadata import sample_metadata
 from .paths import DatasetPaths
@@ -62,7 +63,7 @@ class DatasetBuilder:
                 for future in as_completed(futures):
                     future.result()
         self.state.save()
-        report = generate_report(self.state.data, self.paths.reports)
+        report = generate_report(self.state.data, self.paths)
         logging.info("Finished dataset build in %.2fs. Report: %s", time.perf_counter() - start, report)
         return BuildResult(
             self.paths.root,
@@ -106,6 +107,8 @@ class DatasetBuilder:
                         logging.debug("Duplicate sample %s matched %s", sample_id, decision.matched_sample_id)
                         continue
                     files = self._write_sample(sample_id, frame_sample.frame, extracted, candidate)
+                    metadata_path = self.paths.metadata / f"{sample_id}.json"
+                    files["metadata"] = str(metadata_path)
                     metadata = sample_metadata(
                         sample_id,
                         video,
@@ -116,7 +119,7 @@ class DatasetBuilder:
                         extracted.expanded_box,
                         files,
                     )
-                    (self.paths.metadata / f"{sample_id}.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+                    metadata_path.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
                     self.state.add_sample(metadata)
                     video_state.samples_saved += 1
                     logging.info("Saved sample %s from %s frame %s", sample_id, video.name, frame_sample.frame_index)
@@ -136,6 +139,9 @@ class DatasetBuilder:
             path = self.paths.images / f"{sample_id}.{ext}"
             cv2.imwrite(str(path), frame, params)
             files["original_frame"] = str(path)
+        label_path = self.paths.labels / f"{sample_id}.txt"
+        write_yolo_detection_label(label_path, candidate, frame.shape[1], frame.shape[0])
+        files["label"] = str(label_path)
         roi_path = self.paths.roi / f"{sample_id}.{ext}"
         expanded_path = self.paths.expanded / f"{sample_id}.{ext}"
         cv2.imwrite(str(roi_path), extracted.roi, params)
@@ -156,6 +162,7 @@ class DatasetBuilder:
         ext = self.config.output.image_format.lower().lstrip(".")
         path = self.paths.duplicates / f"{sample_id}.{ext}"
         cv2.imwrite(str(path), roi)
+        metadata_path = self.paths.metadata / f"{sample_id}.duplicate.json"
         return sample_metadata(
             sample_id,
             video,
@@ -164,7 +171,7 @@ class DatasetBuilder:
             candidate,
             (candidate.x1, candidate.y1, candidate.x2, candidate.y2),
             (candidate.x1, candidate.y1, candidate.x2, candidate.y2),
-            {"duplicate_roi": str(path)},
+            {"duplicate_roi": str(path), "metadata": str(metadata_path)},
             {
                 "matched_sample_id": decision.matched_sample_id,
                 "phash_distance": decision.phash_distance,

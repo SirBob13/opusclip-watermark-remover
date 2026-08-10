@@ -50,23 +50,35 @@ python -m dataset_builder video1.mp4 video2.mp4 --strategy fps --workers 2
 python -m dataset_builder input --fresh  # rebuild without reusing the checkpoint
 ```
 
-The builder supports file/folder inputs, recursive scanning, resumable checkpoints, configurable frame sampling, detector-assisted watermark discovery, ROI/mask extraction, pHash+SSIM duplicate filtering, per-sample JSON metadata, preview images, and an HTML report with dataset statistics and a position heatmap.
+The builder supports file/folder inputs, recursive scanning, resumable checkpoints, configurable frame sampling, detector-assisted watermark discovery, ROI/mask extraction, pHash+SSIM duplicate filtering, YOLO detection labels, per-sample JSON metadata, a master CSV index, preview images, automatic label validation, and an HTML report with dataset statistics and a position heatmap.
 
 Generated datasets are written using this layout:
 
 ```text
 dataset/
   images/
+  labels/
+  metadata/
+  reports/
+  preview/
+  csv/
   roi/
   expanded/
   masks/
-  metadata/
-  preview/
-  reports/
   duplicates/
   rejected/
   cache/
 ```
+
+Important generated training files:
+
+- `csv/dataset_index.csv`: master sample index with image path, label path, video/frame metadata, ROI, confidence, extraction method, duplicate score, and processing date.
+- `csv/dataset_summary.csv`: compact statistics table.
+- `reports/dataset_statistics.json`: machine-readable dataset statistics and training-readiness status.
+- `reports/label_validation.json`: detected label or metadata inconsistencies.
+- `reports/processing_report.html`: human-readable processing report.
+
+The default label format is YOLO detection: `class_id x_center y_center width height`, normalized to the full source frame. The layout keeps `masks/` available so future segmentation masks can be integrated without restructuring the dataset, and the metadata/index are designed for later export to YOLO Detection, YOLO Segmentation, COCO, and Pascal VOC.
 
 Use `dataset_builder.yaml` to tune sampling, discovery, duplicate thresholds, output paths, and worker count.
 

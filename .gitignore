@@ -10,4 +10,5 @@ config.json
 assets/reference.png
 dataset/
 dataset_smoke/
+dataset_smoke_ready/
 tmp_smoke/
