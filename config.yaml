@@ -45,3 +45,8 @@ processing:
   fp16: true
 output:
   preserve_audio: true
+dataset_capture:
+  enabled: true
+  save_manual_frames: true
+  output_dir: dataset
+  split: review

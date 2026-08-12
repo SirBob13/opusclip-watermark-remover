@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 from tqdm import tqdm
 from .config import AppConfig
+from .dataset_capture import DatasetCapture
 from .detector import Detection, WatermarkDetector
 from .ffmpeg_utils import mux_audio, probe, require_ffmpeg
 from .gpu import get_gpu_info
@@ -24,6 +25,7 @@ class VideoProcessor:
         self.cap=cv2.VideoCapture(str(self.input))
         if not self.cap.isOpened(): raise AppError("OpenCV could not open this video. It may be corrupted or use an unsupported codec.")
         self.width=int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)); self.height=int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT)); self.fps=self.cap.get(cv2.CAP_PROP_FPS) or 30.; self.frames=int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        self.dataset_capture = DatasetCapture(config.dataset_capture, self.input, self.fps)
         if not self.width or not self.height: raise AppError("The video has invalid dimensions.")
         info=probe(self.input); audio=any(s.get("codec_type")=="audio" for s in info.get("streams",[]))
         logging.info("Input=%s resolution=%sx%s fps=%s frames=%s audio=%s",self.input,self.width,self.height,self.fps,self.frames,audio)
@@ -118,7 +120,9 @@ class VideoProcessor:
             rois = cv2.selectROIs(title, frame, showCrosshair=False, fromCenter=False)
             cv2.destroyWindow(title)
             boxes = [Detection(int(x), int(y), int(x+w), int(y+h), 1.0, index) for x, y, w, h in rois if w and h]
-            if boxes: selected.append((index, boxes))
+            if boxes:
+                selected.append((index, boxes))
+                self.dataset_capture.capture(frame, index, boxes)
         cv2.destroyAllWindows()
         if not selected: raise AppError("No manual watermark regions were selected.")
         track = DetectionTrack(selected)

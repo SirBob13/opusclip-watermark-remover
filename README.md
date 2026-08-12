@@ -56,3 +56,8 @@ Edit `config.yaml` to tune ROI, padding, confidence, chunk size, CRF, preset, or
 ## Layout
 
 `src/detector.py` detects; `mask_generator.py` creates the pixel mask; `tracker.py` stabilizes it; `inpainting.py` provides the backend contract; `video_processor.py` orchestrates chunks; `ffmpeg_utils.py` probes/remuxes; `gpu.py`, `preview.py`, `gui.py`, and `utils.py` provide support. Model setup notes belong in `models/README.md`.
+# Collecting a YOLO Dataset with Manual Dynamic Selection
+
+Manual Dynamic Selection can capture the full original keyframes and YOLO labels for future detector training. Capture is enabled by default in `config.yaml` under `dataset_capture`; set `enabled: false` or `save_manual_frames: false` to disable it. Samples are written to `dataset/review/images`, `dataset/review/labels`, and review overlays to `dataset/review/preview`. Images are never cropped or resized. Labels use class `0` (`opusclip`) followed by normalized `x_center y_center width height`.
+
+Review samples before promotion. Move all reviewed pairs with `python tools/promote_dataset_samples.py train`, or specify stems with `--sample`. Statistics are available with `python tools/dataset_stats.py`. Duplicate source-video/frame/box combinations are skipped and audited in `dataset/metadata.jsonl`.

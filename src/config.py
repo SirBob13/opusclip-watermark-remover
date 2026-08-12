@@ -31,15 +31,22 @@ class ProcessingConfig:
 class OutputConfig:
     preserve_audio: bool = True
 @dataclass
+class DatasetCaptureConfig:
+    enabled: bool = True
+    save_manual_frames: bool = True
+    output_dir: str = "dataset"
+    split: str = "review"
+@dataclass
 class AppConfig:
     video: VideoConfig = field(default_factory=VideoConfig)
     detection: DetectionConfig = field(default_factory=DetectionConfig)
     tracking: TrackingConfig = field(default_factory=TrackingConfig)
     processing: ProcessingConfig = field(default_factory=ProcessingConfig)
     output: OutputConfig = field(default_factory=OutputConfig)
+    dataset_capture: DatasetCaptureConfig = field(default_factory=DatasetCaptureConfig)
 
 def load_config(path: Path) -> AppConfig:
     """Load YAML settings while retaining safe defaults for omitted keys."""
     if not path.exists(): return AppConfig()
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return AppConfig(*(cls(**raw.get(name, {})) for name, cls in (("video", VideoConfig), ("detection", DetectionConfig), ("tracking", TrackingConfig), ("processing", ProcessingConfig), ("output", OutputConfig))))
+    return AppConfig(*(cls(**raw.get(name, {})) for name, cls in (("video", VideoConfig), ("detection", DetectionConfig), ("tracking", TrackingConfig), ("processing", ProcessingConfig), ("output", OutputConfig), ("dataset_capture", DatasetCaptureConfig))))

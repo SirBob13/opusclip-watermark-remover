@@ -15,6 +15,7 @@ from src.video_processor import VideoProcessor
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Remove an OpusClip watermark locally using video inpainting.")
     p.add_argument("--input", type=Path, help="MP4/MOV input video")
+    p.add_argument("--batch-manual", nargs="+", type=Path, help="Process multiple videos sequentially with manual selection")
     p.add_argument("--output", type=Path, help="Destination MP4 (default: output/<name>_cleaned.mp4)")
     p.add_argument("--manual", action="store_true", help="Select one or more watermark regions across time-spaced keyframes")
     p.add_argument("--backend", choices=("auto", "opencv", "lama", "propainter"), default=None)
@@ -36,6 +37,10 @@ def main() -> int:
     cfg: AppConfig = load_config(args.config)
     if args.backend:
         cfg.processing.backend = args.backend
+    if args.batch_manual:
+        from src.batch import process_manual_batch
+        process_manual_batch(args.batch_manual, cfg, args.yes, args.output)
+        return 0
     video = args.input or choose_video()
     if not video:
         print("No video selected.")
