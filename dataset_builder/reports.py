@@ -85,6 +85,13 @@ def validate_dataset(samples: list[dict[str, Any]]) -> dict[str, Any]:
             issues.append({"sample_id": sample_id, "path": "", "message": "image dimensions are invalid"})
         if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):
             issues.append({"sample_id": sample_id, "path": "", "message": "ROI is outside image bounds or empty"})
+        relative_area = ((x2 - x1) * (y2 - y1)) / max(1, width * height)
+        if relative_area <= 0:
+            issues.append({"sample_id": sample_id, "path": "", "message": "ROI area is empty"})
+        elif relative_area < 0.00008:
+            issues.append({"sample_id": sample_id, "path": "", "message": "ROI is too small for a useful detection label"})
+        elif relative_area > 0.12:
+            issues.append({"sample_id": sample_id, "path": "", "message": "ROI is too large for an OpusClip watermark label"})
     return {
         "valid": not issues,
         "checked_samples": len(samples),

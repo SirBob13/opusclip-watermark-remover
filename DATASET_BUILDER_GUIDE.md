@@ -50,6 +50,10 @@ Implemented features:
 - Existing watermark detector integration.
 - Full-frame grid scanning around the existing detector.
 - Bright low-saturation text fallback detector.
+- OpusClip-specific template matching with separate horizontal and vertical reference images.
+- Multi-factor candidate validation using template similarity, connected components, geometry, appearance, position prior, and temporal consistency.
+- Subtitle-band rejection and small-fragment rejection to reduce false positives from captions, UI text, hair, lights, and bright edges.
+- Fragment suppression so vertical slices inside a horizontal OpusClip logo are not saved as separate labels.
 - Horizontal and vertical orientation inference.
 - ROI crop extraction.
 - Expanded crop extraction.
@@ -525,17 +529,18 @@ Recommended value:
 
 ### `discovery.min_confidence`
 
-Default: `0.30`
+Default: `0.62`
 
 What it does:
 
-- Rejects candidates below this detector confidence.
+- Rejects candidates below the final OpusClip validation confidence.
+- This is not raw brightness confidence. It is the combined score after template, structure, geometry, appearance, position, and temporal checks.
 
 Recommended value:
 
-- `0.30` for dataset discovery.
-- `0.50` or higher for cleaner but smaller datasets.
-- Lower only if you plan heavy manual review.
+- `0.62` for the current OpusClip-targeted detector.
+- Increase toward `0.70` for very strict dataset generation.
+- Lower only when manually reviewing rejected edge cases.
 
 Performance impact:
 
@@ -543,7 +548,7 @@ Performance impact:
 
 ### `discovery.max_candidates_per_frame`
 
-Default: `8`
+Default: `2`
 
 What it does:
 
@@ -557,6 +562,140 @@ Recommended value:
 Performance impact:
 
 - Higher values increase output size and duplicate checks.
+
+### `discovery.template_matching_enabled`
+
+Default: `true`
+
+What it does:
+
+- Enables matching against the OpusClip reference templates in `assets/`.
+- Template matches are treated as candidates, not automatically accepted labels.
+
+Recommended value:
+
+- Keep `true` for OpusClip dataset building.
+- Disable only when testing the older classical detector behavior.
+
+Performance impact:
+
+- Adds CPU work because multiple template scales are scanned per sampled frame.
+
+### `discovery.horizontal_template`
+
+Default: `assets/opusclip_template.png`
+
+What it does:
+
+- Reference image for the horizontal OpusClip watermark.
+
+Recommended value:
+
+- Keep the default unless a new OpusClip branding variant needs to be targeted.
+
+Performance impact:
+
+- Larger templates or many variants increase scan time.
+
+### `discovery.vertical_template`
+
+Default: `assets/opusclip_vertical_template.png`
+
+What it does:
+
+- Reference image for the vertical OpusClip watermark.
+
+Recommended value:
+
+- Keep the default for mixed horizontal/vertical collections.
+
+Performance impact:
+
+- Larger templates or many variants increase scan time.
+
+### `discovery.template_match_threshold`
+
+Default: `0.32`
+
+What it does:
+
+- Minimum raw OpenCV template-match score required to emit a template candidate.
+
+Recommended value:
+
+- `0.32` is intentionally permissive because later OpusClip validation rejects weak matches.
+- Increase if template scanning emits too many candidates on noisy footage.
+
+Performance impact:
+
+- Lower values create more candidates for validation.
+
+### `discovery.min_template_score`
+
+Default: `0.18`
+
+What it does:
+
+- Minimum final crop-to-template similarity used as one acceptance signal.
+
+Recommended value:
+
+- Keep the default unless the watermark style changes significantly.
+
+Performance impact:
+
+- Lower values may increase false positives; higher values may miss blurred or transparent watermarks.
+
+### `discovery.min_logo_component_score`
+
+Default: `0.18`
+
+What it does:
+
+- Minimum connected-component evidence that the crop contains OpusClip-like logo/text structure.
+
+Recommended value:
+
+- Keep the default because it is combined with stricter horizontal and vertical validation rules.
+
+Performance impact:
+
+- Minimal.
+
+### `discovery.min_horizontal_width_ratio`
+
+Default: `0.13`
+
+What it does:
+
+- Rejects horizontal candidates that are too narrow relative to the frame width.
+- This prevents tiny highlights or short text fragments from becoming positive OpusClip samples.
+
+Recommended value:
+
+- `0.13` for vertical social videos around 1080 pixels wide.
+- Lower only when building datasets from much smaller watermarks.
+
+Performance impact:
+
+- Minimal; mainly affects dataset precision.
+
+### `discovery.min_horizontal_height_ratio`
+
+Default: `0.022`
+
+What it does:
+
+- Rejects horizontal candidates that are too short relative to the frame height.
+
+Recommended value:
+
+- `0.022` for current OpusClip-style overlays.
+- Lower only when reviewing small or heavily downscaled videos.
+
+Performance impact:
+
+- Minimal; mainly affects dataset precision.
 
 ### `discovery.bright_value_threshold`
 
@@ -968,8 +1107,9 @@ Read config
   -> open video with OpenCV
   -> stream frames one at a time
   -> select frames according to sampling strategy
-  -> run watermark candidate discovery
-  -> deduplicate overlapping candidates
+  -> generate raw candidates from templates, existing detector, and bright-text scan
+  -> validate candidates against OpusClip-specific visual evidence
+  -> suppress fragments and deduplicate overlapping candidates
   -> extract ROI crop
   -> extract expanded crop
   -> generate mask when enabled
@@ -996,10 +1136,14 @@ Frame extraction:
 
 Watermark candidate detection:
 
-- The existing `WatermarkDetector` is used when enabled.
-- Full-frame grid scanning extends discovery beyond the original watermark ROI.
-- A bright-text fallback detector looks for bright low-saturation watermark-like regions.
-- Candidates are sorted by confidence and deduplicated by overlap.
+- `TemplateScanProvider` scans the frame using `assets/opusclip_template.png` and `assets/opusclip_vertical_template.png` at multiple scales.
+- `ExistingDetectorProvider` reuses the classical `WatermarkDetector` and optional grid scanning as a raw candidate source.
+- `BrightTextProvider` finds bright low-saturation connected regions, but these are only candidates.
+- `OpusClipValidationProvider` decides whether a candidate becomes a saved training label.
+- Validation checks template similarity, OpusClip-like connected components, geometry, appearance, position prior, subtitle-band overlap, and temporal consistency.
+- Horizontal candidates must be large enough to represent a real OpusClip mark; tiny bright fragments are rejected.
+- Vertical slices that overlap a validated horizontal OpusClip mark are suppressed so one logo does not produce multiple incorrect labels.
+- Candidates are sorted by final validation confidence and deduplicated by overlap.
 
 ROI extraction:
 

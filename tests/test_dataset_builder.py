@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 
 from dataset_builder.config import DatasetBuilderConfig
-from dataset_builder.discovery import BrightTextProvider
+from dataset_builder.discovery import BrightTextProvider, make_discovery_provider
 from dataset_builder.duplicates import DuplicateFilter
 from dataset_builder.labels import validate_yolo_label, write_yolo_detection_label
 from dataset_builder.roi import extract_sample
@@ -31,6 +31,30 @@ def test_bright_text_provider_finds_watermark_like_region():
     candidates = provider.candidates(frame)
     assert candidates
     assert candidates[0].orientation == "horizontal"
+
+
+def test_opusclip_discovery_accepts_template_like_logo():
+    frame = np.zeros((360, 640, 3), np.uint8)
+    template = cv2.imread("assets/opusclip_template.png", cv2.IMREAD_GRAYSCALE)
+    assert template is not None
+    logo = cv2.resize(template, (144, 34), interpolation=cv2.INTER_AREA)
+    frame[24:58, 24:168] = cv2.cvtColor(logo, cv2.COLOR_GRAY2BGR)
+    config = DatasetBuilderConfig().discovery
+    config.min_confidence = 0.45
+    provider = make_discovery_provider(config)
+    candidates = provider.candidates(frame)
+    assert candidates
+    assert candidates[0].orientation == "horizontal"
+    assert candidates[0].x1 <= 30 and candidates[0].y1 <= 30
+
+
+def test_opusclip_discovery_rejects_plain_subtitle_text():
+    frame = np.zeros((360, 640, 3), np.uint8)
+    cv2.putText(frame, "THIS IS JUST A SUBTITLE", (80, 285), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255), 2, cv2.LINE_AA)
+    config = DatasetBuilderConfig().discovery
+    config.min_confidence = 0.45
+    provider = make_discovery_provider(config)
+    assert provider.candidates(frame) == []
 
 
 def test_roi_extraction_returns_crop_and_mask():

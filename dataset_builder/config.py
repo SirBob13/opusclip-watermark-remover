@@ -36,10 +36,26 @@ class DiscoveryConfig:
     scan_full_frame: bool = True
     grid_rows: int = 3
     grid_cols: int = 3
-    min_confidence: float = 0.30
-    max_candidates_per_frame: int = 8
+    min_confidence: float = 0.62
+    max_candidates_per_frame: int = 2
     bright_value_threshold: int = 135
     saturation_threshold: int = 165
+    template_matching_enabled: bool = True
+    horizontal_template: Path = Path("assets/opusclip_template.png")
+    vertical_template: Path = Path("assets/opusclip_vertical_template.png")
+    template_match_threshold: float = 0.32
+    min_template_score: float = 0.18
+    min_logo_component_score: float = 0.18
+    max_relative_area: float = 0.08
+    min_relative_area: float = 0.00008
+    min_horizontal_width_ratio: float = 0.13
+    min_horizontal_height_ratio: float = 0.022
+    max_subtitle_band_overlap: float = 0.40
+    template_weight: float = 0.45
+    geometry_weight: float = 0.20
+    appearance_weight: float = 0.20
+    position_weight: float = 0.10
+    temporal_weight: float = 0.05
 
 
 @dataclass
@@ -99,6 +115,8 @@ def _make(model: type, values: dict[str, Any]) -> Any:
         if key in {"paths"}:
             prepared[key] = [Path(item) for item in value]
         elif key in {"root"}:
+            prepared[key] = Path(value)
+        elif key in {"horizontal_template", "vertical_template"}:
             prepared[key] = Path(value)
         elif key == "extensions":
             prepared[key] = tuple(str(item).lower() for item in value)
