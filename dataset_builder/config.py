@@ -36,8 +36,8 @@ class DiscoveryConfig:
     scan_full_frame: bool = True
     grid_rows: int = 3
     grid_cols: int = 3
-    min_confidence: float = 0.62
-    max_candidates_per_frame: int = 2
+    min_confidence: float = 0.70
+    max_candidates_per_frame: int = 1
     bright_value_threshold: int = 135
     saturation_threshold: int = 165
     template_matching_enabled: bool = True

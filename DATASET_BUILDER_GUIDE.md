@@ -529,7 +529,7 @@ Recommended value:
 
 ### `discovery.min_confidence`
 
-Default: `0.62`
+Default: `0.70`
 
 What it does:
 
@@ -538,8 +538,8 @@ What it does:
 
 Recommended value:
 
-- `0.62` for the current OpusClip-targeted detector.
-- Increase toward `0.70` for very strict dataset generation.
+- `0.70` for the current OpusClip-targeted detector.
+- This is the recommended strict default for training-ready dataset generation.
 - Lower only when manually reviewing rejected edge cases.
 
 Performance impact:
@@ -548,7 +548,7 @@ Performance impact:
 
 ### `discovery.max_candidates_per_frame`
 
-Default: `2`
+Default: `1`
 
 What it does:
 
@@ -556,8 +556,8 @@ What it does:
 
 Recommended value:
 
-- `8` for discovery.
-- `1` to `3` if each frame should contain only a single watermark sample.
+- `1` for the default OpusClip training dataset path.
+- Increase only for review/debug runs where multiple possible candidates per frame are useful.
 
 Performance impact:
 

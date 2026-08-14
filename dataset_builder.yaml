@@ -17,8 +17,8 @@ discovery:
   scan_full_frame: true
   grid_rows: 3
   grid_cols: 3
-  min_confidence: 0.62
-  max_candidates_per_frame: 2
+  min_confidence: 0.70
+  max_candidates_per_frame: 1
   template_matching_enabled: true
   horizontal_template: assets/opusclip_template.png
   vertical_template: assets/opusclip_vertical_template.png
