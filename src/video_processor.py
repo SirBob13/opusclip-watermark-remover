@@ -212,8 +212,9 @@ class VideoProcessor:
                     mask = tracker.mask_for(frame, frame_index)
                 writer.write(backend.inpaint(frame, mask))
             writer.release(); state.write_text(json.dumps({"next_chunk":chunk+1}),encoding="utf-8")
-        # ffmpeg concat demuxer inputs need paths relative to list file, avoiding shell interpolation.
-        listing=job/"concat.txt"; listing.write_text("".join(f"file '{(job/f'chunk_{i:06d}.mp4').resolve().as_posix()}'\n" for i in range(chunks)),encoding="utf-8")
+        # Keep concat entries relative to this file so apostrophes or symbols in
+        # the parent video/job name cannot break FFmpeg's concat parser.
+        listing=job/"concat.txt"; listing.write_text("".join(f"file 'chunk_{i:06d}.mp4'\n" for i in range(chunks)),encoding="utf-8")
         import subprocess
         ffmpeg=require_ffmpeg(); run=subprocess.run([ffmpeg,"-y","-f","concat","-safe","0","-i",str(listing),"-c","copy",str(raw)],capture_output=True,text=True)
         if run.returncode: raise AppError("Could not join processed chunks: "+run.stderr[-500:])
