@@ -22,6 +22,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--test-detection", action="store_true", help="Save detection diagnostic images only")
     p.add_argument("--benchmark", action="store_true", help="Process a short benchmark sample")
     p.add_argument("--resume", action="store_true", help="Resume an interrupted job instead of starting a fresh processing pass")
+    p.add_argument("--progress-file", type=Path, help="Write machine-readable processing progress to this JSON file")
     p.add_argument("--gui", action="store_true", help="Open the simple Tkinter interface")
     p.add_argument("--yes", action="store_true", help="Accept detected mask without an interactive confirmation")
     p.add_argument("--config", type=Path, default=Path("config.yaml"))
@@ -39,7 +40,7 @@ def main() -> int:
         cfg.processing.backend = args.backend
     if args.batch_manual:
         from src.batch import process_manual_batch
-        process_manual_batch(args.batch_manual, cfg, args.yes, args.output)
+        process_manual_batch(args.batch_manual, cfg, args.yes, args.output, progress_path=args.progress_file)
         return 0
     video = args.input or choose_video()
     if not video:
@@ -59,7 +60,7 @@ def main() -> int:
         processor.write_preview(detection)
         if not args.yes and not args.manual and not confirm("Mask looks correct? [Y/n] ", default=True):
             detection = processor.detect(manual=True)
-        output = processor.process(detection, resume=args.resume)
+        output = processor.process(detection, resume=args.resume, progress_path=args.progress_file)
         print(f"\nDone!\nOutput: {output}")
         return 0
     except AppError as exc:

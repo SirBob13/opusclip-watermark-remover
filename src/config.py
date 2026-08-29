@@ -8,6 +8,9 @@ import yaml
 class DetectionConfig:
     roi_x1: float = .05; roi_y1: float = .05; roi_x2: float = .50; roi_y2: float = .25
     confidence_threshold: float = .80; padding: int = 4; samples: int = 16
+    mask_value_threshold: int = 150; mask_saturation_threshold: int = 110
+    mask_adaptive_offset: int = 18; mask_dilate_iterations: int = 2
+    mask_close_kernel: int = 3; mask_channel_tolerance: int = 45
     dynamic_samples_per_second: float = 24.0; max_dynamic_samples: int = 7000
     vertical_roi_x1: float = .02; vertical_roi_y1: float = .00
     vertical_roi_x2: float = .50; vertical_roi_y2: float = .60
@@ -23,10 +26,11 @@ class TrackingConfig:
     min_association_score: float = .45; debug_interval_frames: int = 100
 @dataclass
 class VideoConfig:
-    output_codec: str = "libx264"; crf: int = 18; preset: str = "medium"
+    output_codec: str = "auto"; crf: int = 18; preset: str = "medium"
 @dataclass
 class ProcessingConfig:
     backend: str = "auto"; chunk_size: int = 50; use_gpu: bool = True; fp16: bool = True
+    inpaint_radius: int = 5; feather_edges: bool = True; feather_kernel: int = 9
 @dataclass
 class OutputConfig:
     preserve_audio: bool = True

@@ -8,7 +8,7 @@ from tqdm import tqdm
 from .config import AppConfig
 from .dataset_capture import DatasetCapture
 from .detector import Detection, WatermarkDetector
-from .ffmpeg_utils import mux_audio, probe, require_ffmpeg
+from .ffmpeg_utils import mux_audio, probe, require_ffmpeg, resolve_video_encoder
 from .gpu import get_gpu_info
 from .inpainting import select_backend
 from .mask_generator import make_mask
@@ -133,7 +133,7 @@ class VideoProcessor:
     def write_preview(self, track:DetectionTrack)->None:
         self.cap.set(cv2.CAP_PROP_POS_FRAMES,track.frame_index); ok,frame=self.cap.read()
         if not ok: raise AppError("Could not read the preview frame.")
-        mask=MaskTracker(track,self.config.detection.padding).mask_for(frame,track.frame_index)
+        mask=MaskTracker(track,self.config.detection).mask_for(frame,track.frame_index)
         save_preview(frame,mask,Path("output/debug")); print("Preview saved in output/debug/ (original, mask, overlay).")
     def test_detection(self,manual:bool=False)->DetectionTrack:
         d=self.detect(manual); self.write_preview(d)
@@ -170,10 +170,11 @@ class VideoProcessor:
             cv2.putText(debug,text,(20,40),cv2.FONT_HERSHEY_SIMPLEX,.55,(255,255,255),2,cv2.LINE_AA)
             cv2.putText(debug,text,(20,40),cv2.FONT_HERSHEY_SIMPLEX,.55,(0,0,0),1,cv2.LINE_AA)
             cv2.imwrite(str(directory/f"frame_{index:04d}.jpg"),debug)
-    def process(self,track:DetectionTrack, resume: bool = False)->Path:
-        require_ffmpeg(); backend=select_backend(self.config.processing.backend); gpu=get_gpu_info()
-        print(f"CUDA available: {gpu.available}\nGPU: {gpu.name}\nInpainting backend: {backend.name}")
-        tracker=MaskTracker(track,self.config.detection.padding)
+    def process(self,track:DetectionTrack, resume: bool = False, progress_path: Path | None = None)->Path:
+        require_ffmpeg(); backend=select_backend(self.config.processing.backend, self.config.processing); gpu=get_gpu_info()
+        encoder = resolve_video_encoder(self.config.video.output_codec, self.config.processing.use_gpu and gpu.available)
+        print(f"GPU available: {gpu.available}\nGPU: {gpu.name}\nInpainting backend: {backend.name}\nFinal encoder: {encoder}")
+        tracker=MaskTracker(track,self.config.detection)
         dynamic_tracker = self._make_dynamic_tracker(track) if self._tracking_mode == "dynamic" and self.config.tracking.enabled else None
         job=Path("temp")/(self.input.stem+"_job"); job.mkdir(parents=True,exist_ok=True); raw=job/"video_noaudio.mp4"; state=job/"progress.json"
         # OpenCV VideoWriter cannot reliably append after interruption; checkpoints are chunk files.
@@ -196,36 +197,55 @@ class VideoProcessor:
                 dynamic_tracker.update(frame, index)
         chunks=(self.frames+self.config.processing.chunk_size-1)//self.config.processing.chunk_size
         fourcc=cv2.VideoWriter_fourcc(*"mp4v"); started=time.perf_counter()
+        self._write_progress(progress_path, "rendering", start_chunk*self.config.processing.chunk_size, self.frames, "Starting render")
         for chunk in range(start_chunk,chunks):
             part=job/f"chunk_{chunk:06d}.mp4"
             writer=cv2.VideoWriter(str(part),fourcc,self.fps,(self.width,self.height))
             start_frame=chunk*self.config.processing.chunk_size
             self.cap.set(cv2.CAP_PROP_POS_FRAMES,start_frame)
-            for offset in tqdm(range(min(self.config.processing.chunk_size,self.frames-start_frame)),desc=f"Chunk {chunk+1}/{chunks}",unit="frame"):
+            total_in_chunk = min(self.config.processing.chunk_size,self.frames-start_frame)
+            for offset in tqdm(range(total_in_chunk),desc=f"Chunk {chunk+1}/{chunks}",unit="frame"):
                 ok,frame=self.cap.read()
                 if not ok: break
                 frame_index = start_frame + offset
                 if dynamic_tracker:
                     box = dynamic_tracker.update(frame, frame_index)
-                    mask = make_mask(frame, box, self.config.detection.padding) if box else np.zeros(frame.shape[:2], np.uint8)
+                    mask = make_mask(frame, box, self.config.detection) if box else np.zeros(frame.shape[:2], np.uint8)
                 else:
                     mask = tracker.mask_for(frame, frame_index)
                 writer.write(backend.inpaint(frame, mask))
+                if offset == 0 or offset == total_in_chunk - 1 or frame_index % 10 == 0:
+                    self._write_progress(progress_path, "rendering", min(frame_index + 1, self.frames), self.frames, f"Rendering chunk {chunk+1}/{chunks}")
             writer.release(); state.write_text(json.dumps({"next_chunk":chunk+1}),encoding="utf-8")
         # Keep concat entries relative to this file so apostrophes or symbols in
         # the parent video/job name cannot break FFmpeg's concat parser.
         listing=job/"concat.txt"; listing.write_text("".join(f"file 'chunk_{i:06d}.mp4'\n" for i in range(chunks)),encoding="utf-8")
         import subprocess
+        self._write_progress(progress_path, "joining", self.frames, self.frames, "Joining processed chunks")
         ffmpeg=require_ffmpeg(); run=subprocess.run([ffmpeg,"-y","-f","concat","-safe","0","-i",str(listing),"-c","copy",str(raw)],capture_output=True,text=True)
         if run.returncode: raise AppError("Could not join processed chunks: "+run.stderr[-500:])
-        mux_audio(raw,self.input,self.output,self.config.video.crf,self.config.video.preset)
+        self._write_progress(progress_path, "muxing", self.frames, self.frames, "Encoding final output")
+        mux_audio(raw,self.input,self.output,self.config.video.crf,self.config.video.preset,encoder)
+        self._write_progress(progress_path, "done", self.frames, self.frames, f"Done: {self.output}")
         logging.info("Output=%s seconds=%.2f backend=%s",self.output,time.perf_counter()-started,backend.name)
         return self.output
+
+    @staticmethod
+    def _write_progress(path: Path | None, stage: str, current: int, total: int, message: str) -> None:
+        if not path:
+            return
+        total=max(1,total); current=max(0,min(current,total))
+        payload={"stage":stage,"current":current,"total":total,"percent":round(current*100/total,2),"message":message}
+        try:
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_text(json.dumps(payload),encoding="utf-8")
+        except OSError:
+            logging.debug("Could not write progress file: %s", path)
     def benchmark(self,manual:bool=False)->None:
-        d=self.detect(manual); start=time.perf_counter(); backend=select_backend(self.config.processing.backend)
+        d=self.detect(manual); start=time.perf_counter(); backend=select_backend(self.config.processing.backend, self.config.processing)
         self.cap.set(cv2.CAP_PROP_POS_FRAMES,d.frame_index); ok,frame=self.cap.read()
         if not ok: raise AppError("Could not read benchmark frame.")
-        mask=MaskTracker(d,self.config.detection.padding).mask_for(frame,d.frame_index); n=30
+        mask=MaskTracker(d,self.config.detection).mask_for(frame,d.frame_index); n=30
         for _ in range(n): backend.inpaint(frame,mask)
         elapsed=time.perf_counter()-start; rate=n/elapsed
         print(f"Resolution: {self.width}x{self.height}\nFPS: {self.fps:.3g}\nNumber of frames: {self.frames}\nBackend: {backend.name}\nGPU: {get_gpu_info().name}\nProcessing FPS: {rate:.2f}\nEstimated total time: {self.frames/rate:.1f}s")

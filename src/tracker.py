@@ -60,14 +60,14 @@ class DetectionTrack:
 class MaskTracker:
     """Generates a consistent, time-varying union mask for a detection track."""
 
-    def __init__(self, track: DetectionTrack, padding: int):
-        self.track, self.padding = track, padding
+    def __init__(self, track: DetectionTrack, config_or_padding):
+        self.track, self.config_or_padding = track, config_or_padding
 
     def mask_for(self, frame: np.ndarray, frame_index: int) -> np.ndarray:
         """Build the union of all tracked boxes for this frame."""
         mask = np.zeros(frame.shape[:2], np.uint8)
         for box in self.track.boxes_at(frame_index):
-            mask = cv2.bitwise_or(mask, make_mask(frame, box, self.padding))
+            mask = cv2.bitwise_or(mask, make_mask(frame, box, self.config_or_padding))
         return self.smooth(mask)
 
     @staticmethod

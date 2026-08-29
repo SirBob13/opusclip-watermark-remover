@@ -1,7 +1,7 @@
 """Modern responsive BobErase desktop launcher."""
 from __future__ import annotations
 from pathlib import Path
-import subprocess, sys, tkinter as tk
+import json, subprocess, sys, tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from PIL import Image, ImageTk
 
@@ -25,6 +25,8 @@ def launch_gui() -> None:
     root=tk.Tk(); root.title("BobErase · Local AI Watermark Remover"); root.geometry("980x720"); root.minsize(720,600); root.configure(bg=BG)
     root.columnconfigure(0,weight=1); root.rowconfigure(1,weight=1)
     selected: list[Path]=[]; path=tk.StringVar(value="No videos selected"); detail=tk.StringVar(value="Choose one or more local video files to begin."); status=tk.StringVar(value="Ready for local processing")
+    process: subprocess.Popen | None = None
+    progress_path = Path(__file__).resolve().parents[1] / "temp" / "gui_progress.json"
     header=tk.Frame(root,bg=BG); header.grid(row=0,column=0,sticky="ew",padx=34,pady=(26,18)); header.columnconfigure(1,weight=1)
     _logo(header).grid(row=0,column=0,rowspan=2,padx=(0,14))
     tk.Label(header,text="BobErase",bg=BG,fg=TEXT,font=("Segoe UI Semibold",22)).grid(row=0,column=1,sticky="w")
@@ -53,13 +55,45 @@ def launch_gui() -> None:
         if values: selected[:]=[Path(v) for v in values]; refresh()
     actions=tk.Frame(workspace,bg=SURFACE); actions.grid(row=3,column=0,sticky="ew",padx=24,pady=(0,22)); actions.columnconfigure(0,weight=1); actions.columnconfigure(1,weight=1)
     _button(actions,"＋  Add Video",choose_one).grid(row=0,column=0,sticky="ew",padx=(0,6),pady=4); _button(actions,"＋  Add Multiple Videos",choose_many).grid(row=0,column=1,sticky="ew",padx=(6,0),pady=4)
+    def monitor_progress():
+        if progress_path.exists():
+            try:
+                data=json.loads(progress_path.read_text(encoding="utf-8"))
+                bar.stop()
+                bar.configure(mode="determinate",maximum=100)
+                bar["value"]=float(data.get("percent",0))
+                status.set(f"{data.get('message','Processing')} · {data.get('percent',0)}%")
+            except (OSError,json.JSONDecodeError,ValueError):
+                pass
+        if process is not None and process.poll() is None:
+            root.after(500,monitor_progress)
+        elif process is not None:
+            if progress_path.exists():
+                try:
+                    bar.stop()
+                    data=json.loads(progress_path.read_text(encoding="utf-8"))
+                    status.set(str(data.get("message","Processing finished")))
+                    bar["value"]=100 if data.get("stage")=="done" else bar["value"]
+                except (OSError,json.JSONDecodeError):
+                    status.set("Processing finished")
+            else:
+                bar.stop()
+                status.set("Processing finished")
+
     def run(manual=False):
+        nonlocal process
         if not selected: messagebox.showwarning("Select a video","Choose at least one video before starting."); return
+        progress_path.parent.mkdir(parents=True,exist_ok=True)
+        progress_path.unlink(missing_ok=True)
         if manual and len(selected)>1: args=[sys.executable,"main.py","--batch-manual",*[str(v) for v in selected]]
         else:
             args=[sys.executable,"main.py","--input",str(selected[0])];
             if manual: args.append("--manual")
-        status.set("Starting local processing…"); subprocess.Popen(args,cwd=Path(__file__).resolve().parents[1]); messagebox.showinfo("Processing started","The job is running in a separate local process.")
+        args.extend(["--progress-file",str(progress_path)])
+        status.set("Starting local processing..."); bar.configure(mode="indeterminate"); bar.start(10)
+        process=subprocess.Popen(args,cwd=Path(__file__).resolve().parents[1])
+        root.after(500,monitor_progress)
+        messagebox.showinfo("Processing started","The job is running in a separate local process.")
     _button(actions,"Remove Watermark",lambda:run(False),True).grid(row=1,column=0,sticky="ew",padx=(0,6),pady=4); _button(actions,"Manual Dynamic Selection",lambda:run(True)).grid(row=1,column=1,sticky="ew",padx=(6,0),pady=4)
 
     side=tk.Frame(body,bg=BG); side.grid(row=0,column=1,sticky="nsew"); side.columnconfigure(0,weight=1)

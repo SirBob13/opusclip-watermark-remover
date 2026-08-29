@@ -11,7 +11,7 @@ class FakeProcessor:
         assert manual
         return DetectionTrack.static(Detection(1,1,10,10,1,0))
     def write_preview(self, detection): pass
-    def process(self, detection):
+    def process(self, detection, progress_path=None):
         if self.path.name == "bad.mp4": raise RuntimeError("bad video")
 
 def test_batch_continues_after_one_video_failure_and_reports_order(tmp_path):

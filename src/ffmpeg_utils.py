@@ -28,8 +28,36 @@ def probe(path: Path) -> dict:
     if not ffprobe: return {}
     run=subprocess.run([ffprobe,"-v","error","-show_streams","-show_format","-of","json",str(path)],capture_output=True,text=True,check=False)
     return json.loads(run.stdout) if run.returncode==0 else {}
-def mux_audio(video: Path, source: Path, output: Path, crf:int, preset:str) -> None:
+
+def has_encoder(name: str) -> bool:
+    exe = require_ffmpeg()
+    result = subprocess.run([exe, "-hide_banner", "-encoders"], capture_output=True, text=True, check=False)
+    return result.returncode == 0 and name in result.stdout
+
+def resolve_video_encoder(requested: str, use_gpu: bool) -> str:
+    if requested not in {"auto", ""}:
+        return requested
+    return "h264_nvenc" if use_gpu and has_encoder("h264_nvenc") else "libx264"
+
+def _video_encode_args(codec: str, crf: int, preset: str) -> list[str]:
+    if codec == "h264_nvenc":
+        nvenc_preset = {
+            "ultrafast": "p1", "superfast": "p1", "veryfast": "p2",
+            "faster": "p3", "fast": "p3", "medium": "p4",
+            "slow": "p5", "slower": "p6", "veryslow": "p7",
+        }.get(preset, preset if preset.startswith("p") else "p4")
+        return ["-c:v", codec, "-preset", nvenc_preset, "-rc", "vbr", "-cq:v", str(crf), "-b:v", "0"]
+    return ["-c:v", codec, "-crf", str(crf), "-preset", preset]
+
+def mux_audio(video: Path, source: Path, output: Path, crf:int, preset:str, codec: str = "libx264") -> None:
     exe=require_ffmpeg(); output.parent.mkdir(parents=True,exist_ok=True)
-    cmd=[exe,"-y","-i",str(video),"-i",str(source),"-map","0:v:0","-map","1:a?","-c:v","libx264","-crf",str(crf),"-preset",preset,"-c:a","aac","-movflags","+faststart","-shortest",str(output)]
+    cmd=[exe,"-y","-i",str(video),"-i",str(source),"-map","0:v:0","-map","1:a?"]
+    cmd.extend(_video_encode_args(codec, crf, preset))
+    cmd.extend(["-c:a","aac","-movflags","+faststart","-shortest",str(output)])
     result=subprocess.run(cmd,capture_output=True,text=True)
+    if result.returncode and codec != "libx264":
+        fallback=[exe,"-y","-i",str(video),"-i",str(source),"-map","0:v:0","-map","1:a?"]
+        fallback.extend(_video_encode_args("libx264", crf, preset))
+        fallback.extend(["-c:a","aac","-movflags","+faststart","-shortest",str(output)])
+        result=subprocess.run(fallback,capture_output=True,text=True)
     if result.returncode: raise AppError("FFmpeg could not encode/remux the result: "+result.stderr[-500:])
