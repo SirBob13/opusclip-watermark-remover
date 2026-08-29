@@ -11,6 +11,8 @@ class DetectionConfig:
     mask_value_threshold: int = 150; mask_saturation_threshold: int = 110
     mask_adaptive_offset: int = 18; mask_dilate_iterations: int = 2
     mask_close_kernel: int = 3; mask_channel_tolerance: int = 45
+    manual_keyframes: int = 15; manual_candidate_samples_per_second: float = 2.0
+    manual_candidate_confidence: float = .55; manual_max_candidate_frames: int = 12
     dynamic_samples_per_second: float = 24.0; max_dynamic_samples: int = 7000
     vertical_roi_x1: float = .02; vertical_roi_y1: float = .00
     vertical_roi_x2: float = .50; vertical_roi_y2: float = .60

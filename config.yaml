@@ -16,6 +16,10 @@ detection:
   mask_dilate_iterations: 2
   mask_close_kernel: 3
   mask_channel_tolerance: 45
+  manual_keyframes: 15
+  manual_candidate_samples_per_second: 2.0
+  manual_candidate_confidence: 0.55
+  manual_max_candidate_frames: 12
   # Dynamic tracking scans the entire video at this cadence. Raise for faster
   # moving watermarks; lower it if the initial analysis takes too long.
   dynamic_samples_per_second: 24.0

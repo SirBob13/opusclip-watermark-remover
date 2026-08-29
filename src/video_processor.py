@@ -108,16 +108,18 @@ class VideoProcessor:
             return None
 
     def _manual_track(self) -> DetectionTrack:
-        """Collect multi-region selections across five time-spaced video keyframes."""
-        positions = sorted(set(np.linspace(0, self.frames - 1, 9, dtype=int).tolist()))
+        """Collect multi-region selections across time-spaced and detected transition frames."""
+        positions = self._manual_selection_positions()
         selected: list[tuple[int, list[Detection]]] = []
+        print(f"Manual review frames: {len(positions)}. Press ESC on frames where the watermark is not visible.")
         print("Manual dynamic mode: drag a box, then press ENTER/SPACE to commit it and add another. Press ESC when that frame is complete.")
         for index in positions:
             self.cap.set(cv2.CAP_PROP_POS_FRAMES, index); ok, frame = self.cap.read()
             if not ok: continue
             seconds = index / self.fps
-            title = f"Watermark at {seconds:.1f}s — ENTER/SPACE commits box; ESC completes frame"
-            rois = cv2.selectROIs(title, frame, showCrosshair=False, fromCenter=False)
+            title = f"Watermark at {seconds:.1f}s - ENTER/SPACE commits box; ESC completes frame"
+            display = self._manual_selection_frame(frame)
+            rois = cv2.selectROIs(title, display, showCrosshair=False, fromCenter=False)
             cv2.destroyWindow(title)
             boxes = [Detection(int(x), int(y), int(x+w), int(y+h), 1.0, index) for x, y, w, h in rois if w and h]
             if boxes:
@@ -129,6 +131,50 @@ class VideoProcessor:
         serialized = [{"progress": idx/max(self.frames-1, 1), "time_seconds": idx/self.fps, "regions": [box.normalized(self.width,self.height) for box in boxes]} for idx, boxes in selected]
         Path("config.json").write_text(json.dumps({"source_video": str(self.input.resolve()), "watermark_keyframes": serialized}, indent=2), encoding="utf-8")
         return track
+
+    def _manual_selection_frame(self, frame: np.ndarray) -> np.ndarray:
+        """Draw non-destructive detector hints on the frame shown in manual mode."""
+        display = frame.copy()
+        for candidate in WatermarkDetector(self.config.detection).candidates(frame)[:3]:
+            if candidate.confidence < self.config.detection.manual_candidate_confidence:
+                continue
+            cv2.rectangle(display, (candidate.x1, candidate.y1), (candidate.x2, candidate.y2), (0, 255, 0), 2)
+            cv2.putText(
+                display,
+                f"{candidate.confidence:.0%}",
+                (candidate.x1, max(18, candidate.y1 - 8)),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                .55,
+                (0, 255, 0),
+                2,
+                cv2.LINE_AA,
+            )
+        return display
+
+    def _manual_selection_positions(self) -> list[int]:
+        """Use uniform coverage plus detector hits so manual mode sees short-lived logo layouts."""
+        c = self.config.detection
+        uniform_count = max(2, min(self.frames, c.manual_keyframes))
+        positions = set(np.linspace(0, self.frames - 1, uniform_count, dtype=int).tolist())
+        detector = WatermarkDetector(c)
+        duration = self.frames / max(self.fps, 1)
+        sample_count = max(1, min(self.frames, round(duration * c.manual_candidate_samples_per_second)))
+        candidates: list[int] = []
+        for index in np.unique(np.linspace(0, self.frames - 1, sample_count, dtype=int)):
+            self.cap.set(cv2.CAP_PROP_POS_FRAMES, int(index)); ok, frame = self.cap.read()
+            if not ok:
+                continue
+            found = detector.candidates(frame)
+            if found and found[0].confidence >= c.manual_candidate_confidence:
+                candidates.append(int(index))
+        if candidates:
+            min_gap = max(1, round(self.fps * .35))
+            for index in candidates:
+                if not any(abs(item - index) <= min_gap for item in positions):
+                    positions.add(index)
+                if len(positions) >= uniform_count + c.manual_max_candidate_frames:
+                    break
+        return sorted(positions)
 
     def write_preview(self, track:DetectionTrack)->None:
         self.cap.set(cv2.CAP_PROP_POS_FRAMES,track.frame_index); ok,frame=self.cap.read()

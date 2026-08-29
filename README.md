@@ -41,7 +41,7 @@ python main.py --gui
 
 ### Dynamic manual watermark selection
 
-For a watermark that moves or changes from horizontal to vertical, run `python main.py --input input\video.mp4 --manual`. Nine time-spaced frames appear. On each, drag a region and press **Enter** or **Space** to commit it; then draw another region if needed. Press **Esc** only when that frame is complete. The app linearly interpolates matching boxes between selected keyframes, so the mask follows movement, size, and orientation changes. The normalized multi-keyframe data is saved to `config.json`. On later runs, the dense automatic tracker is preferred; the manual profile is used only if automatic detection is uncertain.
+For a watermark that moves or changes from horizontal to vertical, run `python main.py --input input\video.mp4 --manual`. The app shows time-spaced frames plus extra detector-hit frames so short-lived vertical or transition layouts are less likely to be missed. Green rectangles are only visual hints; you still decide the final boxes. On each frame, drag a region and press **Enter** or **Space** to commit it; then draw another region if needed. Press **Esc** only when that frame is complete, including frames where no watermark is visible. The app linearly interpolates matching boxes between selected keyframes, so the mask follows movement, size, and orientation changes. The normalized multi-keyframe data is saved to `config.json`. On later runs, the dense automatic tracker is preferred; the manual profile is used only if automatic detection is uncertain.
 
 ## How it works
 
