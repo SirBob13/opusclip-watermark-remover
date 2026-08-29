@@ -29,6 +29,9 @@ class DetectionTrack:
 
     @property
     def frame_index(self) -> int:
+        for index, boxes in sorted(self.keyframes, key=lambda item: item[0]):
+            if boxes:
+                return index
         return self.keyframes[0][0]
 
     def summary(self) -> str:
@@ -52,7 +55,7 @@ class DetectionTrack:
                 return [Detection(
                     round(a.x1 + (b.x1-a.x1)*t), round(a.y1 + (b.y1-a.y1)*t),
                     round(a.x2 + (b.x2-a.x2)*t), round(a.y2 + (b.y2-a.y2)*t),
-                    1.0, frame_index,
+                    1.0, frame_index, a.layout if a.layout == b.layout else "unknown",
                 ) for a, b in zip(left, right)]
         return ordered[-1][1]
 

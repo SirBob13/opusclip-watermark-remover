@@ -8,7 +8,7 @@ from .config import DetectionConfig
 
 @dataclass
 class Detection:
-    x1: int; y1: int; x2: int; y2: int; confidence: float; frame_index: int = 0
+    x1: int; y1: int; x2: int; y2: int; confidence: float; frame_index: int = 0; layout: str = "unknown"
     def normalized(self, width:int, height:int)->dict[str,float]:
         return {"x1":self.x1/width,"y1":self.y1/height,"x2":self.x2/width,"y2":self.y2/height}
     def summary(self)->str:
@@ -57,13 +57,20 @@ class WatermarkDetector:
         for contour in contours:
             x,y,bw,bh=cv2.boundingRect(contour); area=cv2.contourArea(contour)
             if bw<w*.012 or bh<h*.008 or bw>w*.42 or bh>h*.45 or area<12: continue
+            global_x1, global_y1, global_x2, global_y2 = x+x1, y+y1, x+bw+x1, y+bh+y1
             ratio=bw/max(bh,1)
+            if vertical:
+                if ratio > .75 or bh < h*.08 or global_x1 > w*.25:
+                    continue
+            else:
+                if ratio < 1.8 or bw < w*.09 or global_y1 > h*.24:
+                    continue
             shape=max(0.,1-abs(ratio-(.22 if vertical else 5.0))/(0.75 if vertical else 8.0))
-            location=1-(x/max(roi.shape[1],1))*.20-(y/max(roi.shape[0],1))*.12
+            location=1-(global_x1/max(w,1))*.25-(global_y1/max(h,1))*.12
             fill=min(1.,area/(bw*bh*.35))
             template=self._template_similarity(cv2.cvtColor(roi[y:y+bh,x:x+bw],cv2.COLOR_BGR2GRAY), self._vertical_template if vertical else self._template)
-            score=.48*shape+.25*location+.18*fill+.09*template
-            candidates.append(Detection(x+x1,y+y1,x+bw+x1,y+bh+y1,float(np.clip(score,0,1))))
+            score=.50*shape+.25*location+.15*fill+.10*template
+            candidates.append(Detection(global_x1,global_y1,global_x2,global_y2,float(np.clip(score,0,1)),layout="vertical" if vertical else "horizontal"))
         return candidates
 
     def _template_similarity(self,candidate:np.ndarray, source:np.ndarray|None)->float:

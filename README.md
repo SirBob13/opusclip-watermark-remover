@@ -4,7 +4,7 @@ This Windows-friendly Python application removes an OpusClip watermark from vide
 
 ## Features
 
-- Conservative upper-left detector using HSV white-pixel analysis, morphology, horizontal-shape filtering, and multi-frame spatial consistency.
+- Automatic timeline detector using HSV white-pixel analysis, morphology, layout-specific filtering, and active/inactive keyframes for moving horizontal or vertical OpusClip marks.
 - Mask preview and multi-keyframe manual OpenCV selection for moving/changing watermarks.
 - Chunked processing with resumable checkpoints, original resolution/FPS, H.264 output, FFmpeg audio remuxing, and automatic NVIDIA NVENC final encoding when available.
 - OpenCV Telea inpainting works with the small base install. The architecture exposes `InpaintingBackend`, `LamaBackend`, and `ProPainterBackend` so model integrations can be added without changing detection/encoding.
@@ -45,13 +45,13 @@ For a watermark that moves or changes from horizontal to vertical, run `python m
 
 ## How it works
 
-`WatermarkDetector` limits analysis to the normalized upper-left ROI, thresholds bright low-saturation pixels, connects glyphs with morphology, rejects implausible components, and selects a median box from sampled frames. `mask_generator` masks only qualifying watermark pixels inside that box, filters broad non-logo regions, keeps the dominant text band, and applies controlled edge dilation. In manual dynamic mode, `MaskTracker` interpolates selected keyframe regions and rebuilds their precise masks per frame. `VideoProcessor` decodes and writes short chunks, checkpoints progress, applies an `InpaintingBackend`, joins chunks locally, and asks FFmpeg to mux the original audio with `h264_nvenc` when available.
+`WatermarkDetector` limits analysis to the normalized upper-left ROI, thresholds bright low-saturation pixels, connects glyphs with morphology, and rejects implausible horizontal or vertical layouts. In automatic mode, `VideoProcessor` scans the full timeline, builds active/inactive keyframes, and interpolates only across detected watermark segments so non-watermarked sections are left untouched. `mask_generator` masks only qualifying watermark pixels inside each box, filters broad non-logo regions, keeps the dominant text band, and applies controlled edge dilation. In manual dynamic mode, `MaskTracker` interpolates selected keyframe regions and rebuilds their precise masks per frame. `VideoProcessor` decodes and writes short chunks, checkpoints progress, applies an `InpaintingBackend`, joins chunks locally, and asks FFmpeg to mux the original audio with `h264_nvenc` when available.
 
 The OpenCV backend uses genuine Telea image inpainting—not a blur, crop, or cover—but a dedicated temporal model will generally produce better reconstructions over moving backgrounds. `lama` and `propainter` currently use the same safe local fallback until their licensed model/runtime is installed and connected; selecting them never uploads anything. Put a visual target screenshot at `assets/reference.png` if you have one. `assets/opusclip_template.png` is an optional future template signal; the detector works without it.
 
 ## Settings and troubleshooting
 
-Edit `config.yaml` to tune ROI, padding, confidence, mask thresholds, chunk size, CRF, preset, requested backend, or `video.output_codec`. Leave `video.output_codec: auto` and `processing.use_gpu: true` to prefer `h264_nvenc` on NVIDIA systems. Dynamic detection analyzes the entire video at `detection.dynamic_samples_per_second` (default 24); this prioritizes fast-moving watermark tracking at the cost of a longer initial analysis. `max_dynamic_samples` (default 7000) bounds this cost for long videos. Use lower CRF (e.g. 16) for larger/higher-quality H.264 files. If FFmpeg is missing, install it with the command above and restart the shell. If detection misses the mark, run test detection first, then manual selection. Normal runs start fresh; use `--resume` only to continue an interrupted job from `temp/<video>_job`.
+Edit `config.yaml` to tune ROI, padding, confidence, automatic timeline sampling, mask thresholds, chunk size, CRF, preset, requested backend, or `video.output_codec`. Leave `video.output_codec: auto` and `processing.use_gpu: true` to prefer `h264_nvenc` on NVIDIA systems. Automatic detection scans the whole timeline at `detection.auto_track_samples_per_second` and keeps only sustained high-confidence segments; raise it for very fast watermark transitions, or lower it for faster pre-analysis. Use lower CRF (e.g. 16) for larger/higher-quality H.264 files. If FFmpeg is missing, install it with the command above and restart the shell. If detection misses the mark, run test detection first, then manual selection. Normal runs start fresh; use `--resume` only to continue an interrupted job from `temp/<video>_job`.
 
 ## Layout
 

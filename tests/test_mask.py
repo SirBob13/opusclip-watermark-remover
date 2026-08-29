@@ -22,6 +22,11 @@ def test_dynamic_track_interpolates_position_and_orientation():
     box=track.boxes_at(50)[0]
     assert (box.x1,box.y1,box.x2,box.y2)==(25,15,75,65)
 
+def test_track_preview_frame_skips_initial_empty_keyframes():
+    track=DetectionTrack([(0,[]),(10,[Detection(10,10,20,20,1,10)]),(20,[])])
+    assert track.frame_index == 10
+    assert track.boxes_at(0) == []
+
 def test_mask_tracker_uses_moving_box_not_search_area():
     image=np.zeros((100,100,3),np.uint8); image[40:50,20:30]=255
     track=DetectionTrack([(0,[Detection(10,10,20,20,1,0)]),(10,[Detection(20,40,30,50,1,10)])])

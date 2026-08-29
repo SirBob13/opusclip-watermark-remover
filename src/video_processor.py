@@ -51,11 +51,12 @@ class VideoProcessor:
             self._tracking_mode = "manual"
             return self._manual_track()
         detector = WatermarkDetector(self.config.detection)
-        initial = self._initial_detection(detector)
-        if initial:
-            self._tracking_mode = "dynamic"
-            print(f"Using online dynamic tracking ({initial.confidence:.1%} initial confidence).")
-            return DetectionTrack.static(initial)
+        timeline = self._automatic_timeline_track(detector)
+        if timeline:
+            self._tracking_mode = "sampled_auto"
+            detections = sum(1 for _, boxes in timeline.keyframes if boxes)
+            print(f"Using automatic timeline tracking with {detections} detected keyframes.")
+            return timeline
         # A user-approved manual path remains useful for difficult footage, but it
         # is intentionally a fallback: its sparse keyframes must not slow down a
         # high-confidence, dense automatic track.
@@ -65,6 +66,50 @@ class VideoProcessor:
             print("Automatic tracking was uncertain; using the saved manual dynamic profile as a fallback.")
             return saved
         raise AppError("Automatic watermark detection failed. Try: python main.py --input video.mp4 --manual")
+
+    def _automatic_timeline_track(self, detector: WatermarkDetector) -> DetectionTrack | None:
+        """Scan the whole timeline and build active/inactive automatic keyframes."""
+        c = self.config.detection
+        duration = self.frames / max(self.fps, 1)
+        count = max(1, min(self.frames, c.auto_track_max_samples, round(duration * c.auto_track_samples_per_second)))
+        indices = np.unique(np.linspace(0, self.frames - 1, count, dtype=int))
+        print(f"Automatic scan: checking {len(indices)} timeline frames...")
+        detections: list[Detection] = []
+        for index in indices:
+            self.cap.set(cv2.CAP_PROP_POS_FRAMES, int(index)); ok, frame = self.cap.read()
+            if not ok:
+                continue
+            candidates = detector.candidates(frame)
+            if candidates and candidates[0].confidence >= c.auto_track_min_confidence:
+                item = candidates[0]
+                item.frame_index = int(index)
+                detections.append(item)
+        if not detections:
+            return None
+        max_gap = max(1, round(c.auto_track_max_gap_seconds * self.fps))
+        min_segment_frames = max(1, round(c.auto_track_min_segment_seconds * self.fps))
+        segments: list[list[Detection]] = []
+        current = [detections[0]]
+        for detection in detections[1:]:
+            if detection.frame_index - current[-1].frame_index <= max_gap:
+                current.append(detection)
+            else:
+                segments.append(current)
+                current = [detection]
+        segments.append(current)
+        usable = [segment for segment in segments if segment[-1].frame_index - segment[0].frame_index >= min_segment_frames or len(segment) >= 2]
+        if not usable:
+            return None
+        margin = max(1, round(self.fps / max(c.auto_track_samples_per_second, 1) / 2))
+        keyframes: dict[int, list[Detection]] = {0: [], max(self.frames - 1, 0): []}
+        for segment in usable:
+            start = max(0, segment[0].frame_index - margin)
+            end = min(max(self.frames - 1, 0), segment[-1].frame_index + margin)
+            keyframes.setdefault(start, [])
+            for item in segment:
+                keyframes[item.frame_index] = [item]
+            keyframes.setdefault(end, [])
+        return DetectionTrack(sorted(keyframes.items(), key=lambda item: item[0]))
 
     def _initial_detection(self, detector: WatermarkDetector) -> Detection | None:
         """Find the first reliable watermark in a short initial sequential window."""

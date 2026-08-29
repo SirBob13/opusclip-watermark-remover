@@ -16,6 +16,11 @@ detection:
   mask_dilate_iterations: 2
   mask_close_kernel: 3
   mask_channel_tolerance: 45
+  auto_track_samples_per_second: 3.0
+  auto_track_max_samples: 900
+  auto_track_min_confidence: 0.82
+  auto_track_max_gap_seconds: 1.4
+  auto_track_min_segment_seconds: 0.35
   manual_keyframes: 15
   manual_candidate_samples_per_second: 2.0
   manual_candidate_confidence: 0.55
