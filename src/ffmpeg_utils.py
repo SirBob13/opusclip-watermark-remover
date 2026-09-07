@@ -4,6 +4,13 @@ import json, shutil, subprocess
 from pathlib import Path
 from .utils import AppError
 def _find_tool(name: str) -> str | None:
+    bundled = Path(__file__).resolve().parents[1] / name
+    if bundled.is_file():
+        return str(bundled)
+    if getattr(__import__("sys"), "frozen", False):
+        beside_exe = Path(__import__("sys").executable).resolve().parent / name
+        if beside_exe.is_file():
+            return str(beside_exe)
     exe = shutil.which(name)
     if exe:
         return exe

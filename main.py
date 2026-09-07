@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from pathlib import Path
 
 from src.config import AppConfig, load_config
 from src.gui import launch_gui
-from src.utils import AppError, configure_logging, choose_video, confirm
+from src.utils import AppError, application_root, configure_logging, choose_video, confirm
 from src.video_processor import VideoProcessor
 
 
@@ -33,6 +34,13 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main() -> int:
+    root = application_root()
+    os.chdir(root)
+    if getattr(sys, "frozen", False) and len(sys.argv) == 1:
+        sys.argv.extend([
+            "--gui", "--model", str(root / "models" / "opusclip_yolo11n.pt"),
+            "--device", "0", "--backend", "lama", "--lossless-intermediates",
+        ])
     args = parser().parse_args()
     if args.gui:
         launch_gui(config_path=args.config.resolve(), model_path=args.model.resolve() if args.model else None, device=args.device, backend=args.backend, lossless=args.lossless_intermediates)

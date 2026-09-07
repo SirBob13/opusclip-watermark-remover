@@ -4,6 +4,7 @@ from pathlib import Path
 import json, subprocess, sys, tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from PIL import Image, ImageTk
+from .utils import application_root
 
 BG="#080D1C"; SURFACE="#111A2E"; CARD="#151F36"; CARD_2="#0E172A"; BORDER="#263653"
 TEXT="#F4F7FF"; MUTED="#91A0BE"; ACCENT="#8068FF"; ACCENT_HOVER="#9885FF"; SUCCESS="#37D39A"
@@ -17,7 +18,7 @@ def _button(parent, text, command, primary=False):
     return b
 
 def _logo(parent):
-    source=Path(__file__).resolve().parents[1]/"assets"/"boberase_logo.png"
+    source=application_root()/"assets"/"boberase_logo.png"
     image=Image.open(source).convert("RGBA"); image.thumbnail((42,42),Image.Resampling.LANCZOS)
     photo=ImageTk.PhotoImage(image); label=tk.Label(parent,image=photo,bg=BG); label.image=photo; return label
 
@@ -28,7 +29,7 @@ def launch_gui(config_path: Path | None = None, model_path: Path | None = None, 
     process: subprocess.Popen | None = None
     backend_choice = tk.StringVar(value=backend if backend in {"opencv", "lama"} else "opencv")
     lossless_choice = tk.BooleanVar(value=lossless)
-    progress_path = Path(__file__).resolve().parents[1] / "temp" / "gui_progress.json"
+    progress_path = application_root() / "temp" / "gui_progress.json"
     header=tk.Frame(root,bg=BG); header.grid(row=0,column=0,sticky="ew",padx=34,pady=(26,18)); header.columnconfigure(1,weight=1)
     _logo(header).grid(row=0,column=0,rowspan=2,padx=(0,14))
     tk.Label(header,text="BobErase",bg=BG,fg=TEXT,font=("Segoe UI Semibold",22)).grid(row=0,column=1,sticky="w")
@@ -103,9 +104,10 @@ def launch_gui(config_path: Path | None = None, model_path: Path | None = None, 
             return
         progress_path.parent.mkdir(parents=True,exist_ok=True)
         progress_path.unlink(missing_ok=True)
-        if manual and len(selected)>1: args=[sys.executable,"main.py","--batch-manual",*[str(v) for v in selected]]
+        command = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "main.py"]
+        if manual and len(selected)>1: args=[*command,"--batch-manual",*[str(v) for v in selected]]
         else:
-            args=[sys.executable,"main.py","--input",str(selected[0])];
+            args=[*command,"--input",str(selected[0])];
             if manual: args.append("--manual")
         args.extend(["--progress-file",str(progress_path)])
         if config_path is not None:
@@ -118,7 +120,7 @@ def launch_gui(config_path: Path | None = None, model_path: Path | None = None, 
         if lossless_choice.get():
             args.append("--lossless-intermediates")
         status.set("Starting local processing..."); bar.configure(mode="indeterminate"); bar.start(10)
-        process=subprocess.Popen(args,cwd=Path(__file__).resolve().parents[1])
+        process=subprocess.Popen(args,cwd=application_root())
         root.after(500,monitor_progress)
         messagebox.showinfo("Processing started","The job is running in a separate local process.")
     _button(actions,"Remove Watermark",lambda:run(False),True).grid(row=1,column=0,sticky="ew",padx=(0,6),pady=4); _button(actions,"Manual Dynamic Selection",lambda:run(True)).grid(row=1,column=1,sticky="ew",padx=(6,0),pady=4)

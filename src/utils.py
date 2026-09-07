@@ -1,6 +1,7 @@
 """Shared interaction, filesystem, and logging helpers."""
 from __future__ import annotations
 import logging
+import sys
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog
@@ -17,3 +18,8 @@ def confirm(prompt: str, default: bool = True) -> bool:
     try: answer = input(prompt).strip().lower()
     except EOFError: return default
     return default if not answer else answer in {"y", "yes"}
+def application_root() -> Path:
+    """Return the writable application directory in source and frozen builds."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parents[1]

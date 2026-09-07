@@ -24,3 +24,6 @@ yolo_opus_vertical_v3/
 yolo11n.pt
 models/big-lama.pt
 runs/
+build/
+dist/
+*.spec
