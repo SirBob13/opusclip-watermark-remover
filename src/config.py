@@ -6,6 +6,8 @@ import yaml
 
 @dataclass
 class DetectionConfig:
+    model_path: str = ""; model_confidence: float = .6; model_imgsz: int = 640
+    model_device: str = "cpu"
     roi_x1: float = .05; roi_y1: float = .05; roi_x2: float = .50; roi_y2: float = .25
     confidence_threshold: float = .80; padding: int = 4; samples: int = 16
     mask_value_threshold: int = 150; mask_saturation_threshold: int = 110
@@ -34,6 +36,9 @@ class VideoConfig:
     output_codec: str = "auto"; crf: int = 18; preset: str = "medium"
 @dataclass
 class ProcessingConfig:
+    lossless_intermediates: bool = False
+    lama_model_path: str = "models/big-lama.pt"
+    lama_device: str = "auto"; lama_context: int = 96; lama_max_size: int = 512
     backend: str = "auto"; chunk_size: int = 50; use_gpu: bool = True; fp16: bool = True
     inpaint_radius: int = 5; feather_edges: bool = True; feather_kernel: int = 9
 @dataclass

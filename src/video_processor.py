@@ -46,12 +46,16 @@ class VideoProcessor:
             if ok: sampled.append((int(i),frame))
         if not sampled: raise AppError("No readable frames were found in the video.")
         return sampled
-    def detect(self, manual:bool=False)->DetectionTrack:
+    def detect(self, manual:bool=False, progress_path: Path | None = None)->DetectionTrack:
         if manual:
             self._tracking_mode = "manual"
             return self._manual_track()
-        detector = WatermarkDetector(self.config.detection)
-        timeline = self._automatic_timeline_track(detector)
+        if self.config.detection.model_path:
+            from .yolo_detector import YoloDetector
+            detector = YoloDetector(self.config.detection)
+        else:
+            detector = WatermarkDetector(self.config.detection)
+        timeline = self._automatic_timeline_track(detector, progress_path)
         if timeline:
             self._tracking_mode = "sampled_auto"
             detections = sum(1 for _, boxes in timeline.keyframes if boxes)
@@ -67,7 +71,7 @@ class VideoProcessor:
             return saved
         raise AppError("Automatic watermark detection failed. Try: python main.py --input video.mp4 --manual")
 
-    def _automatic_timeline_track(self, detector: WatermarkDetector) -> DetectionTrack | None:
+    def _automatic_timeline_track(self, detector: WatermarkDetector, progress_path: Path | None = None) -> DetectionTrack | None:
         """Scan the whole timeline and build active/inactive automatic keyframes."""
         c = self.config.detection
         duration = self.frames / max(self.fps, 1)
@@ -75,15 +79,18 @@ class VideoProcessor:
         indices = np.unique(np.linspace(0, self.frames - 1, count, dtype=int))
         print(f"Automatic scan: checking {len(indices)} timeline frames...")
         detections: list[Detection] = []
-        for index in indices:
+        for sample_number, index in enumerate(indices, 1):
+            self._write_progress(progress_path, "detecting", sample_number-1, len(indices), "Scanning watermark timeline")
             self.cap.set(cv2.CAP_PROP_POS_FRAMES, int(index)); ok, frame = self.cap.read()
             if not ok:
                 continue
             candidates = detector.candidates(frame)
-            if candidates and candidates[0].confidence >= c.auto_track_min_confidence:
+            threshold = c.model_confidence if c.model_path else c.auto_track_min_confidence
+            if candidates and candidates[0].confidence >= threshold:
                 item = candidates[0]
                 item.frame_index = int(index)
                 detections.append(item)
+        self._write_progress(progress_path, "detecting", len(indices), len(indices), "Watermark scan complete")
         if not detections:
             return None
         max_gap = max(1, round(c.auto_track_max_gap_seconds * self.fps))
@@ -109,7 +116,7 @@ class VideoProcessor:
             for item in segment:
                 keyframes[item.frame_index] = [item]
             keyframes.setdefault(end, [])
-        return DetectionTrack(sorted(keyframes.items(), key=lambda item: item[0]))
+        return DetectionTrack(sorted(keyframes.items(), key=lambda item: item[0]), interpolate_layout_changes=False)
 
     def _initial_detection(self, detector: WatermarkDetector) -> Detection | None:
         """Find the first reliable watermark in a short initial sequential window."""
@@ -145,9 +152,8 @@ class VideoProcessor:
                     round(region["x1"] * self.width), round(region["y1"] * self.height),
                     round(region["x2"] * self.width), round(region["y2"] * self.height), 1.0, index,
                 ) for region in item["regions"]]
-                if regions:
-                    keyframes.append((index, regions))
-            return DetectionTrack(keyframes) if keyframes else None
+                keyframes.append((index, regions))
+            return DetectionTrack(keyframes) if any(boxes for _, boxes in keyframes) else None
         except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError):
             logging.warning("Ignoring an invalid saved manual watermark profile.")
             return None
@@ -167,11 +173,11 @@ class VideoProcessor:
             rois = cv2.selectROIs(title, display, showCrosshair=False, fromCenter=False)
             cv2.destroyWindow(title)
             boxes = [Detection(int(x), int(y), int(x+w), int(y+h), 1.0, index) for x, y, w, h in rois if w and h]
+            selected.append((index, boxes))
             if boxes:
-                selected.append((index, boxes))
                 self.dataset_capture.capture(frame, index, boxes)
         cv2.destroyAllWindows()
-        if not selected: raise AppError("No manual watermark regions were selected.")
+        if not any(boxes for _, boxes in selected): raise AppError("No manual watermark regions were selected.")
         track = DetectionTrack(selected)
         serialized = [{"progress": idx/max(self.frames-1, 1), "time_seconds": idx/self.fps, "regions": [box.normalized(self.width,self.height) for box in boxes]} for idx, boxes in selected]
         Path("config.json").write_text(json.dumps({"source_video": str(self.input.resolve()), "watermark_keyframes": serialized}, indent=2), encoding="utf-8")
@@ -267,18 +273,25 @@ class VideoProcessor:
         print(f"GPU available: {gpu.available}\nGPU: {gpu.name}\nInpainting backend: {backend.name}\nFinal encoder: {encoder}")
         tracker=MaskTracker(track,self.config.detection)
         dynamic_tracker = self._make_dynamic_tracker(track) if self._tracking_mode == "dynamic" and self.config.tracking.enabled else None
-        job=Path("temp")/(self.input.stem+"_job"); job.mkdir(parents=True,exist_ok=True); raw=job/"video_noaudio.mp4"; state=job/"progress.json"
+        lossless = self.config.processing.lossless_intermediates
+        extension, chunk_codec = ("mkv", "FFV1") if lossless else ("mp4", "mp4v")
+        job=Path("temp")/(self.input.stem+"_job"); job.mkdir(parents=True,exist_ok=True); raw=job/f"video_noaudio.{extension}"; state=job/"progress.json"
         # OpenCV VideoWriter cannot reliably append after interruption; checkpoints are chunk files.
         # A normal run is deliberately fresh so changed detection settings do not
         # accidentally re-mux old chunks. Resume is an explicit user choice.
         if not resume:
-            for generated in job.glob("chunk_*.mp4"):
-                generated.unlink(missing_ok=True)
+            for suffix in ("mp4", "mkv"):
+                for generated in job.glob(f"chunk_*.{suffix}"):
+                    generated.unlink(missing_ok=True)
             for generated in (raw, state, job / "concat.txt"):
                 generated.unlink(missing_ok=True)
         start_chunk=0
         if resume and state.exists():
-            try: start_chunk=json.loads(state.read_text()).get("next_chunk",0)
+            try:
+                checkpoint = json.loads(state.read_text())
+                if checkpoint.get("chunk_codec", "mp4v") != chunk_codec:
+                    raise AppError("Intermediate codec changed. Restart without --resume.")
+                start_chunk = checkpoint.get("next_chunk", 0)
             except (OSError,json.JSONDecodeError): pass
         if dynamic_tracker and start_chunk:
             self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
@@ -287,11 +300,13 @@ class VideoProcessor:
                 if not ok: break
                 dynamic_tracker.update(frame, index)
         chunks=(self.frames+self.config.processing.chunk_size-1)//self.config.processing.chunk_size
-        fourcc=cv2.VideoWriter_fourcc(*"mp4v"); started=time.perf_counter()
+        fourcc=cv2.VideoWriter_fourcc(*chunk_codec); started=time.perf_counter()
         self._write_progress(progress_path, "rendering", start_chunk*self.config.processing.chunk_size, self.frames, "Starting render")
         for chunk in range(start_chunk,chunks):
-            part=job/f"chunk_{chunk:06d}.mp4"
+            part=job/f"chunk_{chunk:06d}.{extension}"
             writer=cv2.VideoWriter(str(part),fourcc,self.fps,(self.width,self.height))
+            if not writer.isOpened():
+                raise AppError(f"Could not open {chunk_codec} intermediate writer: {part}")
             start_frame=chunk*self.config.processing.chunk_size
             self.cap.set(cv2.CAP_PROP_POS_FRAMES,start_frame)
             total_in_chunk = min(self.config.processing.chunk_size,self.frames-start_frame)
@@ -307,10 +322,10 @@ class VideoProcessor:
                 writer.write(backend.inpaint(frame, mask))
                 if offset == 0 or offset == total_in_chunk - 1 or frame_index % 10 == 0:
                     self._write_progress(progress_path, "rendering", min(frame_index + 1, self.frames), self.frames, f"Rendering chunk {chunk+1}/{chunks}")
-            writer.release(); state.write_text(json.dumps({"next_chunk":chunk+1}),encoding="utf-8")
+            writer.release(); state.write_text(json.dumps({"next_chunk":chunk+1, "chunk_codec": chunk_codec}),encoding="utf-8")
         # Keep concat entries relative to this file so apostrophes or symbols in
         # the parent video/job name cannot break FFmpeg's concat parser.
-        listing=job/"concat.txt"; listing.write_text("".join(f"file 'chunk_{i:06d}.mp4'\n" for i in range(chunks)),encoding="utf-8")
+        listing=job/"concat.txt"; listing.write_text("".join(f"file 'chunk_{i:06d}.{extension}'\n" for i in range(chunks)),encoding="utf-8")
         import subprocess
         self._write_progress(progress_path, "joining", self.frames, self.frames, "Joining processed chunks")
         ffmpeg=require_ffmpeg(); run=subprocess.run([ffmpeg,"-y","-f","concat","-safe","0","-i",str(listing),"-c","copy",str(raw)],capture_output=True,text=True)

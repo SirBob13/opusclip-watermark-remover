@@ -1,4 +1,5 @@
 .venv/
+.venv-ai/
 __pycache__/
 *.py[cod]
 logs/*.log
@@ -16,4 +17,8 @@ dataset_smoke_ready/
 tmp_smoke/
 dataset_opus_ai/
 yolo_opus_ai/
+yolo_opus_combined/
+yolo_opus_balanced/
+yolo11n.pt
+models/big-lama.pt
 runs/

@@ -19,6 +19,9 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument("--project", type=Path, default=Path("runs/watermark"))
     command.add_argument("--name", default="yolo11n_opusclip")
     command.add_argument("--patience", type=int, default=20)
+    command.add_argument("--seed", type=int, default=42)
+    command.add_argument("--amp", action=argparse.BooleanOptionalAction, default=False,
+                         help="Mixed precision; disabled by default for GTX 16-series stability")
     return command
 
 
@@ -34,12 +37,16 @@ def main() -> int:
         batch=args.batch,
         device=args.device,
         workers=args.workers,
-        project=str(args.project),
+        project=str(args.project.resolve()),
         name=args.name,
         patience=args.patience,
         pretrained=True,
         cache=False,
         plots=True,
+        seed=args.seed,
+        amp=args.amp,
+        fliplr=0.0,
+        flipud=0.0,
     )
     return 0
 

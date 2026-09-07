@@ -22,6 +22,7 @@ class DetectionTrack:
     """
 
     keyframes: list[tuple[int, list[Detection]]]
+    interpolate_layout_changes: bool = True
 
     @classmethod
     def static(cls, detection: Detection) -> "DetectionTrack":
@@ -50,6 +51,8 @@ class DetectionTrack:
                 # If a keyframe has a different number of boxes, use the closer
                 # selection rather than inventing a correspondence.
                 if len(left) != len(right):
+                    return left if frame_index-left_i <= right_i-frame_index else right
+                if not self.interpolate_layout_changes and any(a.layout != b.layout for a, b in zip(left, right)):
                     return left if frame_index-left_i <= right_i-frame_index else right
                 t = (frame_index-left_i) / (right_i-left_i)
                 return [Detection(

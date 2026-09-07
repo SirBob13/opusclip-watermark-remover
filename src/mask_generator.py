@@ -40,9 +40,14 @@ def make_mask(frame: np.ndarray, box: Detection, config_or_padding: DetectionCon
     pale = saturation <= saturation_threshold
     neutral = channel_spread <= channel_tolerance
     foreground = np.where(pale & neutral & bright & (contrast | (value >= 235)), 255, 0).astype(np.uint8)
+    vertical = (box.y2 - box.y1) > (box.x2 - box.x1)
+    if vertical:
+        foreground = np.ascontiguousarray(foreground.T)
     foreground = _keep_reasonable_components(foreground)
     foreground = _keep_dominant_text_band(foreground)
     foreground = _keep_dominant_horizontal_cluster(foreground)
+    if vertical:
+        foreground = np.ascontiguousarray(foreground.T)
     foreground=cv2.morphologyEx(foreground,cv2.MORPH_CLOSE,np.ones((close_kernel,close_kernel),np.uint8))
     if dilate_iterations:
         foreground=cv2.dilate(foreground,np.ones((3,3),np.uint8),iterations=dilate_iterations)
@@ -94,9 +99,7 @@ def _keep_dominant_text_band(mask: np.ndarray) -> np.ndarray:
     y1,y2,_ = max(segments, key=lambda item: item[2])
     pad = max(3, round((y2-y1) * .20))
     y1=max(0,y1-pad); y2=min(mask.shape[0],y2+pad)
-    kept=np.zeros_like(mask)
-    kept[y1:y2,:]=mask[y1:y2,:]
-    return kept
+    return _components_intersecting(mask, (0, y1, mask.shape[1], y2))
 
 def _keep_dominant_horizontal_cluster(mask: np.ndarray) -> np.ndarray:
     cols = np.count_nonzero(mask, axis=0)
@@ -125,6 +128,13 @@ def _keep_dominant_horizontal_cluster(mask: np.ndarray) -> np.ndarray:
     pad = max(6, round((x2 - x1) * .035))
     x1 = max(0, x1 - pad)
     x2 = min(mask.shape[1], x2 + pad)
-    kept = np.zeros_like(mask)
-    kept[:, x1:x2] = mask[:, x1:x2]
-    return kept
+    return _components_intersecting(mask, (x1, 0, x2, mask.shape[0]))
+
+
+def _components_intersecting(mask: np.ndarray, region: tuple[int, int, int, int]) -> np.ndarray:
+    # Keep complete glyphs: slicing a text band can leave the top of the logo behind.
+    _, labels = cv2.connectedComponents(mask)
+    x1, y1, x2, y2 = region
+    selected = np.unique(labels[y1:y2, x1:x2])
+    selected = selected[selected != 0]
+    return np.where(np.isin(labels, selected), 255, 0).astype(np.uint8)

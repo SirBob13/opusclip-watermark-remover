@@ -1,3 +1,9 @@
 # Optional models
 
-The base project is functional without downloading a model and uses OpenCV Telea inpainting locally. To use a model backend, install only the backend/runtime you trust, place its weights in this directory, and implement its local runner inside the existing adapter in `src/inpainting.py`. No supplied command uploads media or model inputs.
+`opusclip_yolo11n.pt` is the locally trained YOLO11n detector used by the AI launcher.
+It detects watermark boxes; it is not an inpainting model. See
+`AI_TRAINING_STATUS.md` for dataset, evaluation, limitations, and reproducibility.
+
+`big-lama.pt` is an optional upstream neural inpainting checkpoint. It is not
+stored in Git because it is about 196 MB. No supplied command uploads media or
+model inputs.

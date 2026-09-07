@@ -1,0 +1,8 @@
+# Tested local Windows/Python 3.12 stack. Install CUDA torch wheels first.
+-r requirements.txt
+torch==2.9.1
+torchvision==0.24.1
+ultralytics==8.4.141
+opencv-python==5.0.0.93
+numpy==2.5.2
+Pillow==12.3.0
