@@ -13,9 +13,12 @@ class DetectionConfig:
     mask_value_threshold: int = 150; mask_saturation_threshold: int = 110
     mask_adaptive_offset: int = 18; mask_dilate_iterations: int = 2
     mask_close_kernel: int = 3; mask_channel_tolerance: int = 45
-    auto_track_samples_per_second: float = 3.0; auto_track_max_samples: int = 900
+    auto_track_samples_per_second: float = 5.0; auto_track_max_samples: int = 1500
     auto_track_min_confidence: float = .82; auto_track_max_gap_seconds: float = 1.4
     auto_track_min_segment_seconds: float = .35
+    auto_track_preroll_seconds: float = .35; auto_track_postroll_seconds: float = .35
+    auto_track_intro_prediction: bool = True
+    auto_track_intro_start_seconds: float = 4.0; auto_track_intro_max_detection_seconds: float = 6.0
     manual_keyframes: int = 15; manual_candidate_samples_per_second: float = 2.0
     manual_candidate_confidence: float = .55; manual_max_candidate_frames: int = 12
     dynamic_samples_per_second: float = 24.0; max_dynamic_samples: int = 7000

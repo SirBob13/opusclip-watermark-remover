@@ -2,10 +2,12 @@
 import argparse
 import json
 from pathlib import Path
+import sys
 
 import cv2
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.ffmpeg_utils import probe
 
 
@@ -14,6 +16,7 @@ def main():
     parser.add_argument("--original", type=Path, required=True)
     parser.add_argument("--cleaned", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--times", help="Comma-separated timestamps; defaults to 12 evenly spaced frames")
     args = parser.parse_args()
     captures = [cv2.VideoCapture(str(path)) for path in (args.original,args.cleaned)]
     if not all(cap.isOpened() for cap in captures):
@@ -23,7 +26,13 @@ def main():
              "width": int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), "height": int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))}
             for cap in captures]
     try:
-        for i, index in enumerate(np.linspace(0,min(item["frames"] for item in info)-1,12,dtype=int)):
+        if args.times:
+            indices = [round(float(value) * info[0]["fps"]) for value in args.times.split(",")]
+        else:
+            indices = np.linspace(0, min(item["frames"] for item in info)-1, 12, dtype=int)
+        if len(indices) > 12:
+            raise ValueError("At most 12 preview timestamps are supported")
+        for i, index in enumerate(indices):
             tiles = []
             for cap in captures:
                 cap.set(cv2.CAP_PROP_POS_FRAMES,int(index))

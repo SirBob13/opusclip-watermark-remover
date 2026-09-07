@@ -16,11 +16,20 @@ detection:
   mask_dilate_iterations: 2
   mask_close_kernel: 3
   mask_channel_tolerance: 45
-  auto_track_samples_per_second: 3.0
-  auto_track_max_samples: 900
+  auto_track_samples_per_second: 5.0
+  auto_track_max_samples: 1500
   auto_track_min_confidence: 0.82
   auto_track_max_gap_seconds: 1.4
   auto_track_min_segment_seconds: 0.35
+  # Cover the interval between sampled detections so the watermark is masked
+  # from its first visible frame instead of appearing briefly before removal.
+  auto_track_preroll_seconds: 0.35
+  auto_track_postroll_seconds: 0.35
+  # OpusClip's intro animation is consistent across measured exports: when the
+  # scan confirms an early vertical segment, prime its mask before it is visible.
+  auto_track_intro_prediction: true
+  auto_track_intro_start_seconds: 4.0
+  auto_track_intro_max_detection_seconds: 6.0
   manual_keyframes: 15
   manual_candidate_samples_per_second: 2.0
   manual_candidate_confidence: 0.55

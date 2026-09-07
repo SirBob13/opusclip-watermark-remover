@@ -2,10 +2,13 @@
 import argparse
 import json
 from pathlib import Path
+import sys
 from time import perf_counter
 
 import cv2
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.config import load_config
 from src.detector import Detection, WatermarkDetector

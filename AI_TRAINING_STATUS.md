@@ -170,6 +170,35 @@ vertical test clips. Review complete rendered transitions, not only stills.
 
 ## Recorded Evaluation
 
+### Vertical refinement (current bundled model)
+
+The Dataset Builder mined every video in `clips` with the previous detector as
+a proposal source. Geometry, temporal-consistency, duplicate, and full contact
+sheet review reduced 593 proposed vertical samples to 504 accepted samples.
+The combined `yolo_opus_vertical_v3` export contains 609 train, 127 validation,
+and 115 test images. Video groups remain isolated between splits.
+
+The current `models/opusclip_yolo11n.pt` was fine-tuned for 20 epochs from the
+accepted v1 checkpoint. Validation produced precision 1.000, recall 0.974,
+mAP50 0.993, and mAP50-95 0.739. At the application's operational threshold on
+the original held-out test, it matched 31/32 boxes with one false positive and
+matched one of the two vertical boxes. On the expanded held-out test it matched
+111/115 boxes with two false positives, including 81/85 vertical boxes.
+
+Timeline analysis found the real intro transition starts near 4.4 seconds in
+most available clips, while detector confidence can arrive later. Automatic
+tracking now pre-activates a confirmed early vertical track at 4.0 seconds and
+adds short pre/post-roll around all detected segments. Prediction is conditional
+on a confirmed early vertical detection, so unrelated videos are not masked just
+because they pass the four-second timestamp.
+
+A complete 31.4-second, 1080x1920, 60 fps clip was rendered with the bundled
+model. Visual checks at 3.8-8.0 seconds showed an unchanged clean frame before
+the intro, then continuous removal through the vertical-to-horizontal animation.
+The output retained its AAC audio and source duration.
+
+### Previous baseline
+
 The accepted `opusclip_combined_v1` checkpoint completed 40 epochs. At the
 Ultralytics metric sweep, validation produced precision 0.998, recall 0.966,
 mAP50 0.993, and mAP50-95 0.663. The untouched test split produced precision

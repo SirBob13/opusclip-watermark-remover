@@ -61,6 +61,51 @@ class ExistingDetectorProvider:
         return _dedupe_candidates(found, 0.0, self.config.max_candidates_per_frame * 6)
 
 
+class YoloDiscoveryProvider:
+    """Model-assisted candidate mining, optionally restricted by orientation."""
+
+    def __init__(self, config: DiscoveryConfig):
+        from src.yolo_detector import YoloDetector
+
+        detector_config = DetectionConfig(
+            model_path=str(config.model_path), model_device=config.model_device,
+            model_confidence=config.model_confidence,
+        )
+        self.detector = YoloDetector(detector_config)
+        self.orientations = set(config.model_orientations)
+        self.limit = config.max_candidates_per_frame
+        self.config = config
+
+    def candidates(self, frame: np.ndarray) -> list[WatermarkCandidate]:
+        height, width = frame.shape[:2]
+        found = []
+        for item in self.detector.candidates(frame):
+            if item.layout not in self.orientations:
+                continue
+            center_x = (item.x1 + item.x2) / 2 / max(width, 1)
+            center_y = (item.y1 + item.y2) / 2 / max(height, 1)
+            if not (self.config.model_roi_x1 <= center_x <= self.config.model_roi_x2
+                    and self.config.model_roi_y1 <= center_y <= self.config.model_roi_y2):
+                continue
+            aspect = (item.y2 - item.y1) / max(1, item.x2 - item.x1)
+            if item.layout == "vertical" and aspect < self.config.model_min_vertical_aspect:
+                continue
+            found.append(_from_detection(item, item.layout, "yolo_model"))
+        return _dedupe_candidates(found, 0.0, self.limit)
+
+
+class CombinedDiscoveryProvider:
+    def __init__(self, providers: list[DiscoveryProvider], config: DiscoveryConfig):
+        self.providers = providers
+        self.config = config
+
+    def candidates(self, frame: np.ndarray) -> list[WatermarkCandidate]:
+        found = []
+        for provider in self.providers:
+            found.extend(provider.candidates(frame))
+        return _dedupe_candidates(found, 0.0, self.config.max_candidates_per_frame)
+
+
 class BrightTextProvider:
     """Detector-independent candidate generator for bright low-saturation regions."""
 
@@ -246,7 +291,10 @@ def make_discovery_provider(config: DiscoveryConfig) -> DiscoveryProvider:
     if config.use_existing_detector:
         providers.append(ExistingDetectorProvider(config))
     providers.append(BrightTextProvider(config))
-    return OpusClipValidationProvider(providers, config)
+    validated = OpusClipValidationProvider(providers, config)
+    if config.model_path:
+        return CombinedDiscoveryProvider([YoloDiscoveryProvider(config), validated], config)
+    return validated
 
 
 def _load_templates(config: DiscoveryConfig) -> list[_Template]:

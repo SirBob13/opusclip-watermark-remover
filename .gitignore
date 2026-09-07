@@ -16,9 +16,11 @@ dataset_smoke/
 dataset_smoke_ready/
 tmp_smoke/
 dataset_opus_ai/
+dataset_vertical_ai/
 yolo_opus_ai/
 yolo_opus_combined/
 yolo_opus_balanced/
+yolo_opus_vertical_v3/
 yolo11n.pt
 models/big-lama.pt
 runs/

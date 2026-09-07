@@ -20,6 +20,8 @@ def video_group(name):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--builder", type=Path, default=Path("dataset_opus_ai"))
+    parser.add_argument("--extra-builder", type=Path, action="append", default=[],
+                        help="Additional reviewed Dataset Builder roots to merge")
     parser.add_argument("--manual", type=Path, default=Path("dataset"))
     parser.add_argument("--output", type=Path, default=Path("yolo_opus_combined"))
     parser.add_argument("--exclusions", type=Path, default=Path("training/review_exclusions.json"))
@@ -38,12 +40,14 @@ def main():
         image, label = args.manual / row["image"], args.manual / row["label"]
         if image.name not in excluded and image.is_file() and label.is_file():
             samples.append((image, label, video_group(row["source_video"]), "manual", row["frame_index"]))
-    with (args.builder / "csv/dataset_index.csv").open(encoding="utf-8", newline="") as handle:
-        for row in csv.DictReader(handle):
-            image, label = Path(row["image_path"]), Path(row["label_path"])
-            if not image.is_file() or not label.is_file():
-                raise ValueError(f"Missing indexed sample: {image}")
-            samples.append((image, label, video_group(row["video_name"]), "builder", int(row["frame_number"])))
+    for builder in [args.builder, *args.extra_builder]:
+        with (builder / "csv/dataset_index.csv").open(encoding="utf-8", newline="") as handle:
+            for row in csv.DictReader(handle):
+                image, label = Path(row["image_path"]), Path(row["label_path"])
+                if not image.is_file() or not label.is_file():
+                    raise ValueError(f"Missing indexed sample: {image}")
+                origin = "builder" if builder == args.builder else f"builder:{builder.name}"
+                samples.append((image, label, video_group(row["video_name"]), origin, int(row["frame_number"])))
     # Manual annotations win when both sources contain the same video/frame.
     unique, seen = [], set()
     for sample in samples:

@@ -1,0 +1,43 @@
+input:
+  paths: [clips]
+  recursive: true
+  skip_processed: true
+sampling:
+  strategy: fps
+  fps: 6.0
+  min_frame_gap: 1
+  max_frames_per_video: 300
+discovery:
+  model_path: models/opusclip_yolo11n.pt
+  model_device: "0"
+  model_confidence: 0.15
+  model_orientations: [vertical]
+  model_roi_x1: 0.0
+  model_roi_y1: 0.0
+  model_roi_x2: 0.35
+  model_roi_y2: 0.85
+  model_min_vertical_aspect: 1.5
+  use_existing_detector: false
+  scan_full_frame: false
+  template_matching_enabled: false
+  # Disable classical acceptance for this focused mining pass.
+  min_confidence: 1.0
+  max_candidates_per_frame: 1
+output:
+  root: dataset_vertical_ai
+  image_format: jpg
+  jpeg_quality: 96
+  roi_padding: 12
+  expanded_padding: 40
+  save_original_frames: true
+  save_masks: true
+  save_previews: true
+duplicates:
+  enabled: true
+  phash_threshold: 5
+  ssim_threshold: 0.97
+  compare_size: 128
+runtime:
+  workers: 1
+  resume: true
+  log_level: INFO

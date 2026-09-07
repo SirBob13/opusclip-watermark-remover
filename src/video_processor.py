@@ -107,15 +107,31 @@ class VideoProcessor:
         usable = [segment for segment in segments if segment[-1].frame_index - segment[0].frame_index >= min_segment_frames or len(segment) >= 2]
         if not usable:
             return None
-        margin = max(1, round(self.fps / max(c.auto_track_samples_per_second, 1) / 2))
+        sample_margin = max(1, round(self.fps / max(c.auto_track_samples_per_second, 1) / 2))
+        preroll = max(sample_margin, round(c.auto_track_preroll_seconds * self.fps))
+        postroll = max(sample_margin, round(c.auto_track_postroll_seconds * self.fps))
         keyframes: dict[int, list[Detection]] = {0: [], max(self.frames - 1, 0): []}
-        for segment in usable:
-            start = max(0, segment[0].frame_index - margin)
-            end = min(max(self.frames - 1, 0), segment[-1].frame_index + margin)
-            keyframes.setdefault(start, [])
+        for segment_number, segment in enumerate(usable):
+            start = max(0, segment[0].frame_index - preroll)
+            end = min(max(self.frames - 1, 0), segment[-1].frame_index + postroll)
+            intro_limit = round(c.auto_track_intro_max_detection_seconds * self.fps)
+            if (segment_number == 0 and c.auto_track_intro_prediction
+                    and segment[0].layout == "vertical" and segment[0].frame_index <= intro_limit):
+                start = min(start, max(0, round(c.auto_track_intro_start_seconds * self.fps)))
+            # Activate the first/last known layout through the scan uncertainty
+            # window. Content-aware masking leaves genuinely clean frames alone.
+            first = segment[0]
+            last = segment[-1]
+            if start > 0:
+                keyframes.setdefault(start - 1, [])
+            keyframes[start] = [Detection(first.x1, first.y1, first.x2, first.y2,
+                                           first.confidence, start, first.layout)]
             for item in segment:
                 keyframes[item.frame_index] = [item]
-            keyframes.setdefault(end, [])
+            keyframes[end] = [Detection(last.x1, last.y1, last.x2, last.y2,
+                                        last.confidence, end, last.layout)]
+            if end < self.frames - 1:
+                keyframes.setdefault(end + 1, [])
         return DetectionTrack(sorted(keyframes.items(), key=lambda item: item[0]), interpolate_layout_changes=False)
 
     def _initial_detection(self, detector: WatermarkDetector) -> Detection | None:

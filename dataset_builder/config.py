@@ -32,6 +32,15 @@ class SamplingConfig:
 
 @dataclass
 class DiscoveryConfig:
+    model_path: Path | None = None
+    model_device: str = "cpu"
+    model_confidence: float = 0.15
+    model_orientations: tuple[str, ...] = ("horizontal", "vertical")
+    model_roi_x1: float = 0.0
+    model_roi_y1: float = 0.0
+    model_roi_x2: float = 1.0
+    model_roi_y2: float = 1.0
+    model_min_vertical_aspect: float = 1.0
     use_existing_detector: bool = True
     scan_full_frame: bool = True
     grid_rows: int = 3
@@ -118,9 +127,11 @@ def _make(model: type, values: dict[str, Any]) -> Any:
             prepared[key] = [Path(item) for item in value]
         elif key in {"root"}:
             prepared[key] = Path(value)
-        elif key in {"horizontal_template", "vertical_template"}:
-            prepared[key] = Path(value)
+        elif key in {"horizontal_template", "vertical_template", "model_path"}:
+            prepared[key] = Path(value) if value else None
         elif key == "extensions":
+            prepared[key] = tuple(str(item).lower() for item in value)
+        elif key == "model_orientations":
             prepared[key] = tuple(str(item).lower() for item in value)
         else:
             prepared[key] = value
